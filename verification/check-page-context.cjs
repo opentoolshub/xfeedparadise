@@ -550,14 +550,10 @@ async function quietRows(browser) {
     document.activeElement === document.querySelector('#cell72 .xfp-stub button'));
   await state(71, 'shown');
 
-  // Option B: one quiet row per post.
+  // Grouping is not a setting: a stored preview flag cannot turn it off.
   await settings({ groupHidden: false });
-  await state(72, 'stub');
-  await state(73, 'stub');
-  await check(() => getComputedStyle(document.getElementById('cell73')).display !== 'none' &&
-    !document.querySelector('.xfp-stub').textContent.includes('results hidden'));
-  await settings({ groupHidden: true });
-  await check(() => getComputedStyle(document.getElementById('cell73')).display === 'none');
+  await check(() => getComputedStyle(document.getElementById('cell73')).display === 'none' &&
+    document.querySelector('#cell72 .xfp-stub').textContent.startsWith('🌴2 results hidden · '));
 
   // X recycles cells: when the run's first post unmounts, the next one takes
   // over the row instead of staying collapsed out of sight.

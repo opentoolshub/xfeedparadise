@@ -358,7 +358,6 @@
   // Collapsed posts in adjacent timeline slots share one row. Anything between
   // them (a visible post, a revealed post, another module) ends the run.
   function renderStubRuns(entries) {
-    const grouping = VibeFilter.settings.groupHidden !== false;
     let run = [];
     const flush = () => {
       run.forEach((member, index) => {
@@ -375,7 +374,7 @@
         flush();
         continue;
       }
-      if (run.length && !(grouping && follows(run.at(-1).card.target, card.target))) flush();
+      if (run.length && !follows(run.at(-1).card.target, card.target)) flush();
       run.push({ article, card });
     }
     flush();
