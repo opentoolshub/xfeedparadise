@@ -557,16 +557,18 @@ async function quietRows(browser) {
   await settings({ groupHidden: true });
   await check(() => getComputedStyle(document.getElementById('cell73')).display === 'none');
 
-  // Profile banner at X's 600px column: both actions stay on one line together.
+  // Profile banner at X's 600px column: text and both actions fit on one line.
   await page.setViewportSize({ width: 600, height: 680 });
   await navigate('/longhandle_name', post(81, 'longhandle_name') + post(82, 'longhandle_name'));
-  await f.banner('Filtering @longhandle_name’s profile · 2 posts hidden');
+  await f.banner('2 posts hidden on this profile');
   await check(() => {
-    const [showAll, always] = document.querySelectorAll('.xfp-context-banner button');
+    const banner = document.querySelector('.xfp-context-banner');
+    const [showAll, always] = banner.querySelectorAll('button');
     const a = showAll.getBoundingClientRect();
     const b = always.getBoundingClientRect();
     return always.textContent === 'Always show on profiles' && a.top === b.top && a.height === b.height &&
       b.right <= innerWidth && always.scrollWidth <= always.clientWidth &&
+      banner.getBoundingClientRect().height <= 50 &&
       document.querySelector('.xfp-stub').textContent.startsWith('🌴2 posts hidden · ');
   });
   return f.close();

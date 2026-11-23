@@ -592,6 +592,9 @@
     const plural = countNoun(count);
     const summary = policy === 'off' ? `Filter paused on ${names[context.kind]}.`
       : pageRevealAll ? `Showing all on this visit · ${names[context.kind]}`
+      // The profile header already names the account; the short form keeps
+      // the banner and both actions on one line at X's column width.
+      : context.kind === 'profile' ? `${count} ${plural} ${pageDimmed ? 'dimmed' : 'hidden'} on this profile`
       : `${context.kind === 'thread' ? 'You’re in this thread' : 'Filtering ' + names[context.kind]} · ${count} ${plural} ${pageDimmed ? 'dimmed' : 'hidden'}`;
     const message = '🌴 ' + summary;
     setText(text, message);
