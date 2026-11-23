@@ -364,6 +364,7 @@
       run.forEach((member, index) => {
         setFollower(member.card, index > 0);
         member.card.leader = index > 0 ? run[0].card : null;
+        if (index > 0) member.card.run = null;
         if (index === 0) renderStub(member.article, member.card, VibeFilter.getVibeLabel(member.card.score), 'stub', run);
       });
       run = [];

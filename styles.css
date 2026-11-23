@@ -684,6 +684,8 @@
 .xfp-stub button {
   /* Show and Hide share one box, so the control does not move when toggled. */
   min-width: 68px;
+  /* Stays at the right edge when a long label wraps it onto its own line. */
+  margin-left: auto;
   margin-right: -8px;
 }
 
@@ -753,6 +755,11 @@
   .xfp-stub button {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* Keep Show and Hide the same width on touch screens too. */
+  .xfp-stub button {
+    min-width: 68px;
   }
 }
 

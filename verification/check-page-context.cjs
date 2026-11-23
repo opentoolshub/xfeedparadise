@@ -249,11 +249,13 @@ async function overridesAndLateScores(browser) {
   await expand.focus();
   await page.keyboard.press('Enter');
   await state(31, 'shown');
-  await check(() => document.activeElement.textContent === 'Hide' && document.activeElement.ariaExpanded === 'true');
+  // Touch: Show and Hide share one 68px box, so the control does not shift.
+  await check(() => document.activeElement.textContent === 'Hide' && document.activeElement.ariaExpanded === 'true' &&
+    document.activeElement.getBoundingClientRect().width === 68);
   await page.keyboard.press('Enter');
   await state(31, 'stub');
   await check(() => document.activeElement.textContent === 'Show' && document.activeElement.ariaExpanded === 'false' &&
-    document.activeElement.getBoundingClientRect().height >= 44);
+    document.activeElement.getBoundingClientRect().height >= 44 && document.activeElement.getBoundingClientRect().width === 68);
   await page.keyboard.press('Enter');
   await state(31, 'shown');
 
@@ -556,6 +558,22 @@ async function quietRows(browser) {
     !document.querySelector('.xfp-stub').textContent.includes('results hidden'));
   await settings({ groupHidden: true });
   await check(() => getComputedStyle(document.getElementById('cell73')).display === 'none');
+
+  // X recycles cells: when the run's first post unmounts, the next one takes
+  // over the row instead of staying collapsed out of sight.
+  await page.evaluate(() => document.getElementById('cell72').remove());
+  await state(73, 'stub');
+  await check(() => getComputedStyle(document.getElementById('cell73')).display !== 'none' &&
+    document.querySelector('#cell73 .xfp-stub').textContent.startsWith('🌴Hidden · '));
+
+  // A narrow column wraps the button onto its own line at the right edge.
+  await page.setViewportSize({ width: 240, height: 680 });
+  await check(() => {
+    const row = document.querySelector('#cell73 .xfp-stub');
+    const text = row.firstElementChild.getBoundingClientRect();
+    const button = row.lastElementChild.getBoundingClientRect();
+    return button.top >= text.bottom - 1 && button.right > innerWidth - 16 && button.right <= innerWidth;
+  });
 
   // Profile banner at X's 600px column: text and both actions fit on one line.
   await page.setViewportSize({ width: 600, height: 680 });
