@@ -652,12 +652,13 @@
 
 /* Actions stay together: on one line they sit at the right edge, and when the
    column is too narrow they move below the text as a pair. The negative
-   margin lines the button text up with the gutter in both cases. */
+   margin pulls the button text toward the gutter and leaves room for the
+   focus ring inside the column. */
 .xfp-context-actions {
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
-  margin: 0 -12px;
+  margin: 0 -8px;
 }
 
 .xfp-context-actions[hidden] {
@@ -683,7 +684,7 @@
 .xfp-stub button {
   /* Show and Hide share one box, so the control does not move when toggled. */
   min-width: 68px;
-  margin-right: -12px;
+  margin-right: -8px;
 }
 
 .xfp-context-banner button[hidden] {
