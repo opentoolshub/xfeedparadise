@@ -243,13 +243,34 @@
     return `${Math.floor(minutes / 1440)}d`;
   }
 
-  function renderStub(article, card, vibeLabel, presentation) {
+  // "post" in most places; the banner and grouped rows share the noun.
+  function countNoun(count) {
+    const unit = context.kind === 'search' ? 'result'
+      : context.kind === 'thread' ? 'reply'
+      : context.kind === 'notifications' && context.tab === 'mentions' ? 'mention' : 'post';
+    return count === 1 ? unit : unit === 'reply' ? 'replies' : unit + 's';
+  }
+
+  // Vibe labels lead with an emoji for the score badge. The quiet row shows
+  // the word only; the accessible name keeps the full label.
+  const vibeWord = vibeLabel => vibeLabel.label.replace(/^[^\p{L}]+/u, '');
+  const authorTag = card => card.tweet.authorId === 'unknown' ? '' : `@${card.tweet.authorId}`;
+
+  // One quiet line per hidden post, or per run of adjacent hidden posts when
+  // `run` (the run's cards, this one first) has more than one member.
+  function renderStub(article, card, vibeLabel, presentation, run) {
     if (!card.row) {
       const row = document.createElement('div');
       row.className = 'xfp-stub';
       row.dataset.xfpUi = '';
       row.setAttribute('role', 'group');
       const label = document.createElement('span');
+      label.className = 'xfp-stub-text';
+      const mark = document.createElement('span');
+      mark.className = 'xfp-stub-mark';
+      mark.textContent = '🌴';
+      mark.setAttribute('aria-hidden', 'true');
+      label.append(mark, document.createElement('span'), document.createElement('span'));
       const button = document.createElement('button');
       button.type = 'button';
       row.append(label, button);
@@ -258,17 +279,26 @@
         if (route !== routeKey() || cards.get(article) !== card ||
             XFPContext.tweetIdentity(article)?.id !== card.tweet.id) return;
         const wasCollapsed = card.presentation === 'stub';
-        card.revealAnimation?.cancel();
-        if (wasCollapsed) {
-          revealedIds.add(card.tweet.id);
-        } else {
-          revealedIds.delete(card.tweet.id);
-          card.keepVisible = false;
+        // A grouped row answers for every post in its run.
+        const members = wasCollapsed && card.run ? card.run : [{ article, card }];
+        for (const member of members) {
+          member.card.revealAnimation?.cancel();
+          if (wasCollapsed) {
+            revealedIds.add(member.card.tweet.id);
+          } else {
+            revealedIds.delete(member.card.tweet.id);
+            member.card.keepVisible = false;
+          }
         }
         reprocessVisibleTweets();
-        if (wasCollapsed && !article.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          card.revealAnimation = article.animate({
-            maxHeight: ['0px', article.getBoundingClientRect().height + 'px'],
+        // Hiding a post next to a hidden one folds it into that run's row.
+        if (card.follower) card.leader?.row?.lastElementChild.focus();
+        if (!wasCollapsed || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // The row keeps its place and size; only the content below it opens.
+        for (const member of members) {
+          if (member.article.hidden || cards.get(member.article) !== member.card) continue;
+          member.card.revealAnimation = member.article.animate({
+            maxHeight: ['0px', member.article.getBoundingClientRect().height + 'px'],
             overflow: ['hidden', 'hidden']
           }, { duration: 150, easing: 'ease-out' });
         }
@@ -277,21 +307,83 @@
       stubOwners.set(row, article);
     }
     const collapsed = presentation === 'stub';
-    const description = collapsed
-      ? ['Hidden by XFeed Paradise', vibeLabel.label, card.tweet.authorId === 'unknown' ? '' : `@${card.tweet.authorId}`,
-          card.identity.time && relativeTime(card.tweet.timestamp)].filter(Boolean).join(' · ')
-      : presentation === 'revealed' ? 'Shown by you' : 'Below threshold';
+    const grouped = collapsed && run?.length > 1;
+    let lead;
+    let meta;
+    let description;
+    if (grouped) {
+      const labels = [...new Set(run.map(member => VibeFilter.getVibeLabel(member.card.score).label))];
+      const authors = [...new Set(run.map(member => authorTag(member.card)).filter(Boolean))];
+      const who = authors.length > 2 ? `${authors[0]} and ${authors.length - 1} others` : authors.join(' and ');
+      lead = `${run.length} ${countNoun(run.length)} hidden`;
+      meta = [labels.length === 1 ? vibeWord({ label: labels[0] }) : '', who].filter(Boolean);
+      description = [`${run.length} ${countNoun(run.length)} hidden by XFeed Paradise`,
+        labels.length === 1 ? labels[0] : '', who].filter(Boolean).join(' · ');
+    } else if (collapsed) {
+      const rest = [authorTag(card), card.identity.time && relativeTime(card.tweet.timestamp)].filter(Boolean);
+      lead = 'Hidden';
+      meta = [vibeWord(vibeLabel), ...rest];
+      description = ['Hidden by XFeed Paradise', vibeLabel.label, ...rest].join(' · ');
+    } else {
+      lead = description = presentation === 'revealed' ? 'Shown by you' : 'Below threshold';
+      meta = [];
+    }
+    card.run = grouped ? run : null;
     card.row.dataset.theme = pageTheme;
     card.row.setAttribute('aria-label', description);
-    setText(card.row.firstElementChild, description);
+    card.row.title = collapsed ? 'Hidden by XFeed Paradise' : '';
+    const [, leadText, metaText] = card.row.firstElementChild.children;
+    setText(leadText, lead);
+    setText(metaText, meta.length ? ' · ' + meta.join(' · ') : '');
     const button = card.row.lastElementChild;
     button.setAttribute('aria-expanded', String(!collapsed));
     setText(button, collapsed ? 'Show' : 'Hide');
     if (card.row.nextElementSibling !== article) article.before(card.row);
   }
 
+  // The rest of a grouped run gives up its slot to the row on the first post.
+  function setFollower(card, on) {
+    if (!!card.follower === on) return;
+    card.follower = on;
+    card.target.classList.toggle('xfp-grouped', on);
+    if (on) card.row?.remove();
+  }
+
+  function follows(previous, next) {
+    let node = next.previousElementSibling;
+    while (node?.hasAttribute('data-xfp-ui')) node = node.previousElementSibling;
+    return node === previous;
+  }
+
+  // Collapsed posts in adjacent timeline slots share one row. Anything between
+  // them (a visible post, a revealed post, another module) ends the run.
+  function renderStubRuns(entries) {
+    const grouping = VibeFilter.settings.groupHidden !== false;
+    let run = [];
+    const flush = () => {
+      run.forEach((member, index) => {
+        setFollower(member.card, index > 0);
+        member.card.leader = index > 0 ? run[0].card : null;
+        if (index === 0) renderStub(member.article, member.card, VibeFilter.getVibeLabel(member.card.score), 'stub', run);
+      });
+      run = [];
+    };
+    for (const { article } of entries) {
+      const card = cards.get(article);
+      if (card?.presentation !== 'stub') {
+        flush();
+        continue;
+      }
+      if (run.length && !(grouping && follows(run.at(-1).card.target, card.target))) flush();
+      run.push({ article, card });
+    }
+    flush();
+  }
+
   function clearPresentation(article, card) {
-    card.target?.classList.remove('xfp-hidden', 'xfp-dimmed', 'xfp-revealed');
+    card.target?.classList.remove('xfp-hidden', 'xfp-dimmed', 'xfp-revealed', 'xfp-grouped');
+    card.follower = false;
+    card.run = null;
     if (card.hidArticle) {
       article.hidden = false;
       article.classList.remove('xfp-content-hidden');
@@ -363,9 +455,10 @@
     if (presentation === 'dim') target.classList.add('xfp-dimmed');
     if (presentation === 'hidden') target.classList.add('xfp-hidden');
 
-    if (['stub', 'revealed', 'threshold'].includes(presentation)) {
+    // Collapsed rows are drawn by renderStubRuns once neighbours are known.
+    if (['revealed', 'threshold'].includes(presentation)) {
       renderStub(article, card, vibeLabel, presentation);
-    } else {
+    } else if (presentation !== 'stub') {
       card.row?.remove();
     }
 
@@ -466,7 +559,10 @@
         }
       }
     });
-    row.append(text, status, showAll, change);
+    const actions = document.createElement('span');
+    actions.className = 'xfp-context-actions';
+    actions.append(showAll, change);
+    row.append(text, status, actions);
     return row;
   }
 
@@ -485,17 +581,15 @@
       primary.prepend(banner);
     }
 
-    const [text, status, showAll, change] = banner.children;
+    const [text, status, actions] = banner.children;
+    const [showAll, change] = actions.children;
     const names = {
       ownProfile: 'your profile', profile: `@${context.handle}’s profile`,
       bookmarks: 'bookmarks', messages: 'messages', viewer: 'this view',
       notifications: 'notifications', search: 'search', thread: 'this thread'
     };
-    const countUnit = context.kind === 'search' ? 'result'
-      : context.kind === 'thread' ? 'reply'
-      : context.kind === 'notifications' && context.tab === 'mentions' ? 'mention' : 'post';
     const count = pageHidden || pageDimmed;
-    const plural = count === 1 ? countUnit : countUnit === 'reply' ? 'replies' : countUnit + 's';
+    const plural = countNoun(count);
     const summary = policy === 'off' ? `Filter paused on ${names[context.kind]}.`
       : pageRevealAll ? `Showing all on this visit · ${names[context.kind]}`
       : `${context.kind === 'thread' ? 'You’re in this thread' : 'Filtering ' + names[context.kind]} · ${count} ${plural} ${pageDimmed ? 'dimmed' : 'hidden'}`;
@@ -510,6 +604,7 @@
     }
     showAll.hidden = policy !== 'disclose' || pageRevealAll;
     change.hidden = !Object.hasOwn(XFPContext.policies, context.kind);
+    actions.hidden = showAll.hidden && change.hidden;
     const always = { search: 'Always show in search', profile: 'Always show on profiles' }[context.kind] || 'Always show here';
     setText(change, policy === 'off' ? 'Change' : always);
   }
@@ -593,6 +688,7 @@
       if (card.presentation === 'stub' || card.presentation === 'hidden') hidden.add(identity.id);
       if (card.presentation === 'dim') dimmed.add(identity.id);
     }
+    renderStubRuns(entries);
     const countsChanged = pageHidden !== hidden.size || pageDimmed !== dimmed.size;
     pageHidden = hidden.size;
     pageDimmed = dimmed.size;
@@ -614,7 +710,7 @@
       const card = cards.get(article);
       // Intentional removal changes presentation or drops the card before the
       // observer runs. A row reinserted by us is already back in its slot.
-      return article?.isConnected && card?.row === node &&
+      return article?.isConnected && card?.row === node && !card.follower &&
         card.presentation === 'stub' && node.nextElementSibling !== article;
     };
     const observer = new MutationObserver(mutations => {

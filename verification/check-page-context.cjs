@@ -117,7 +117,8 @@ async function fixture(browser, { host = 'x.com', route = '/home', posts = '', n
         return ({
           hidden: !!article.closest('.xfp-hidden'),
           dim: !!article.closest('.xfp-dimmed'),
-          stub: article.hidden && row?.matches('.xfp-stub') && row.textContent.includes('Hidden by XFeed Paradise'),
+          stub: article.hidden && row?.matches('.xfp-stub') && row.ariaLabel.includes('Hidden by XFeed Paradise') &&
+            row.textContent.startsWith('🌴Hidden · '),
           shown: !article.hidden && row?.matches('.xfp-stub') && row.textContent.includes('Shown by you'),
           threshold: !article.hidden && row?.matches('.xfp-stub') && row.textContent.includes('Below threshold'),
           visible: !article.hidden && !article.closest('.xfp-hidden, .xfp-dimmed')
@@ -472,6 +473,105 @@ async function popupPreferences(browser) {
   return 4;
 }
 
+async function quietRows(browser) {
+  const calm = { text: 'A calm walk and a good book' };
+  const f = await fixture(browser, {
+    route: '/search?q=quiet', background: '#000',
+    posts: post(71, 'ada') + post(72, 'ada') + post(73, 'ben') + post(74, 'cy', calm) + post(75, 'dee')
+  });
+  const { page, check, settings, navigate, state } = f;
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.xfp-stub')].map(row => row.textContent));
+  const box = () => page.evaluate(() => {
+    const rect = element => { const { top, left, width, height } = element.getBoundingClientRect(); return { top, left, width, height }; };
+    const row = document.querySelector('.xfp-stub');
+    return { row: rect(row), button: rect(row.lastElementChild), scroll: scrollY };
+  });
+
+  // Adjacent hidden posts share one row; a visible post ends the run.
+  await state(74, 'visible');
+  await state(75, 'stub');
+  await check(() => document.querySelectorAll('.xfp-stub').length === 2 &&
+    ['cell72', 'cell73'].every(id => getComputedStyle(document.getElementById(id)).display === 'none') &&
+    document.getElementById('cell71').getBoundingClientRect().height < 60);
+  assert.match((await rows())[0], /^🌴3 results hidden · [\p{L}-]+ · @ada and @benShow$/u);
+  assert.match((await rows())[1], /^🌴Hidden · [\p{L}-]+ · @dee · \d+[mhd]Show$/u);
+  await f.banner('4 results hidden');
+  const group = page.getByRole('group', { name: /^3 results hidden by XFeed Paradise/ });
+  await group.waitFor();
+
+  // Borderless, on the page's own background, readable on all three X themes.
+  for (const [background, theme] of [['#000000', 'dark'], ['#15202b', 'dark'], ['#ffffff', 'light']]) {
+    await page.evaluate(background => { document.body.style.background = background; }, background);
+    await check(theme => [...document.querySelectorAll('.xfp-stub, .xfp-context-banner')].every(row => row.dataset.theme === theme), theme);
+    const ratios = await page.evaluate(background => {
+      const channel = value => (value /= 255) <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      const luminance = color => {
+        const [r, g, b] = color.match(/[\d.]+/g).map(Number);
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      const page = luminance(getComputedStyle(document.body).backgroundColor);
+      return [...document.querySelectorAll('.xfp-stub, .xfp-context-banner')].flatMap(row => {
+        const style = getComputedStyle(row);
+        if (style.borderTopWidth !== '0px' || style.borderLeftWidth !== '0px' || style.backgroundColor !== 'rgba(0, 0, 0, 0)') return [0];
+        return [row, row.firstElementChild, ...row.querySelectorAll('button')].map(element => {
+          const text = luminance(getComputedStyle(element).color);
+          return (Math.max(text, page) + 0.05) / (Math.min(text, page) + 0.05);
+        });
+      });
+    }, background);
+    assert.ok(ratios.length >= 8 && ratios.every(ratio => ratio >= 4.5), `${background} contrast ${ratios.map(r => r.toFixed(2))}`);
+  }
+
+  // Keyboard: the row's button is a tab stop with a visible ring, and Show
+  // opens the run without moving the row, the button or the scroll position.
+  await page.locator('.xfp-context-banner button').last().focus();
+  await page.keyboard.press('Tab');
+  await check(() => document.activeElement.textContent === 'Show' && document.activeElement.matches('.xfp-stub button:focus-visible') &&
+    getComputedStyle(document.activeElement).outlineStyle === 'solid' && getComputedStyle(document.activeElement).outlineWidth === '2px');
+  const before = await box();
+  await page.keyboard.press('Enter');
+  for (const id of [71, 72, 73]) await state(id, 'shown');
+  await state(75, 'stub');
+  assert.deepEqual(await box(), before);
+  await check(() => document.activeElement === document.querySelector('.xfp-stub button') &&
+    document.activeElement.textContent === 'Hide' && document.activeElement.ariaExpanded === 'true');
+
+  // Hiding one again gives a single row; hiding its neighbour folds both into
+  // one row and keeps focus on a live button.
+  await page.locator('#cell72 .xfp-stub button').click();
+  await state(72, 'stub');
+  await state(73, 'shown');
+  await page.locator('#cell73 .xfp-stub button').focus();
+  await page.keyboard.press('Enter');
+  await check(() => document.querySelector('#cell72 .xfp-stub')?.textContent.startsWith('🌴2 results hidden · ') &&
+    getComputedStyle(document.getElementById('cell73')).display === 'none' &&
+    document.activeElement === document.querySelector('#cell72 .xfp-stub button'));
+  await state(71, 'shown');
+
+  // Option B: one quiet row per post.
+  await settings({ groupHidden: false });
+  await state(72, 'stub');
+  await state(73, 'stub');
+  await check(() => getComputedStyle(document.getElementById('cell73')).display !== 'none' &&
+    !document.querySelector('.xfp-stub').textContent.includes('results hidden'));
+  await settings({ groupHidden: true });
+  await check(() => getComputedStyle(document.getElementById('cell73')).display === 'none');
+
+  // Profile banner at X's 600px column: both actions stay on one line together.
+  await page.setViewportSize({ width: 600, height: 680 });
+  await navigate('/longhandle_name', post(81, 'longhandle_name') + post(82, 'longhandle_name'));
+  await f.banner('Filtering @longhandle_name’s profile · 2 posts hidden');
+  await check(() => {
+    const [showAll, always] = document.querySelectorAll('.xfp-context-banner button');
+    const a = showAll.getBoundingClientRect();
+    const b = always.getBoundingClientRect();
+    return always.textContent === 'Always show on profiles' && a.top === b.top && a.height === b.height &&
+      b.right <= innerWidth && always.scrollWidth <= always.clientWidth &&
+      document.querySelector('.xfp-stub').textContent.startsWith('🌴2 posts hidden · ');
+  });
+  return f.close();
+}
+
 (async () => {
   const browser = await chromium.launch({
     channel: process.env.XFP_CHROME_CHANNEL || 'chrome', chromiumSandbox: true, headless: true
@@ -479,7 +579,7 @@ async function popupPreferences(browser) {
   try {
     const checks = await browsingAndParticipation(browser) + await overridesAndLateScores(browser) +
       await identityFallbacks(browser) + await popupPreferences(browser) +
-      await refinementHandoff(browser) + await isolatedStubRemoval(browser);
+      await refinementHandoff(browser) + await isolatedStubRemoval(browser) + await quietRows(browser);
     console.log(`PASS: ${checks} sandboxed Chrome fixture checks, plus keyboard, settings and zero page errors`);
   } finally {
     await browser.close();

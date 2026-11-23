@@ -11,6 +11,7 @@ const VibeFilter = {
     threshold: 0,
     showScores: false,
     filterMode: 'hide',
+    groupHidden: true, // adjacent collapsed posts share one row
     useAI: true,
     debugMode: false,
     customPositiveWords: [],
