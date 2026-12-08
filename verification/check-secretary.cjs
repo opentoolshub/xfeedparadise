@@ -20,7 +20,8 @@ const S=require('../secretary');
  for(const f of ['secretary.js','secretary-ui.js'])await page.addScriptTag({content:fs.readFileSync(f,'utf8')});
  const row=page.locator('article .xfps-row');await row.getByRole('button',{name:'Later',exact:true}).waitFor();
  await row.getByRole('button',{name:'Later',exact:true}).click();
- await page.getByRole('button',{name:'Save for later',exact:true}).click();
+ // One click saves to the next review window: no panel, no second click.
+ assert.equal(await page.locator('#panel').isVisible(),false);
  await page.waitForFunction(()=>document.querySelector('article').classList.contains('xfp-secretary-deferred'));
  assert.equal(await page.locator('#native').isVisible(),false);
  // Unchanged storage reconciliation must retain keyboard focus on the exact native-row control.
@@ -31,14 +32,17 @@ const S=require('../secretary');
  assert.equal(await page.locator('#native').isVisible(),true);
  assert.equal(Object.values(data[S.KEY].items)[0].status,'scheduled');
  // A failed durable write must not collapse or discard the original.
- await row.getByRole('button',{name:'Later',exact:true}).click();fail=true;
- await page.getByRole('button',{name:'Save for later',exact:true}).click();
- await page.getByRole('status').filter({hasText:'quota exhausted'}).waitFor();
+ fail=true;await row.getByRole('button',{name:'Undo',exact:true}).click();
+ await row.getByRole('status').filter({hasText:'quota exhausted'}).waitFor();
  assert.equal(await page.locator('#native').isVisible(),true);fail=false;
+ assert.equal(Object.values(data[S.KEY].items)[0].status,'scheduled');
+ // Changing the time is the only path that opens the panel; each choice there is one click.
+ await row.getByRole('button',{name:'Change time',exact:true}).click();
+ await page.getByRole('heading',{name:'Later · A significant story',exact:true}).waitFor();
  // An open stale form must not overwrite another tab's deliberate change.
  await service({action:'save',operationId:'other-tab-save',url:'https://x.com/alice/status/123',expectedRevision:1,scheduleKind:'review',title:'A significant story',importance:true,reason:'newer decision'});
  await page.evaluate(()=>window.storageChange({xfpSecretaryV1:{}},'local'));
- await page.getByRole('button',{name:'Save for later',exact:true}).click();
+ await page.getByRole('button',{name:/^Tonight/}).click();
  await page.getByRole('status').filter({hasText:'Item changed'}).waitFor();
  assert.equal(Object.values(data[S.KEY].items)[0].reason,'newer decision');
  // Recycle the same DOM card to a different canonical ID.
@@ -46,15 +50,15 @@ const S=require('../secretary');
  await page.waitForFunction(()=>!document.querySelector('article').classList.contains('xfp-secretary-deferred'));
  await page.getByRole('button',{name:'Close',exact:true}).click();
  await row.getByRole('button',{name:'Later',exact:true}).click();
- await page.getByRole('heading',{name:'Later · Another story',exact:true}).waitFor();
- await page.getByRole('button',{name:'Save for later',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('article').classList.contains('xfp-secretary-deferred'));
  await page.evaluate(()=>{document.querySelector('article').innerHTML='<div>Unidentified recycled content</div><button id=unknown-native>Native content</button>';});
  await page.waitForFunction(()=>!document.querySelector('article').classList.contains('xfp-secretary-deferred'));
  assert.equal(await page.locator('#unknown-native').isVisible(),true);
  assert.equal(await row.count(),0);
  // Quiet windows suppress presentation, user urgency is independent of importance.
- now=+new Date(2026,10,20,16);await page.evaluate(()=>window.storageChange({xfpSecretaryV1:{}},'local'));
+ now=S.nextReview(now,S.defaults)+60000; // inside the next delivery window, whatever today is
+ await page.evaluate(()=>window.storageChange({xfpSecretaryV1:{}},'local'));
+ await page.locator('#cue').click();
  await page.getByRole('button',{name:'Show ready in feed',exact:true}).click();
  await page.locator('.xfps-digest').getByRole('link',{name:'Important · A significant story',exact:true}).waitFor();
  assert.equal(Object.values(data[S.KEY].items)[0].status,'scheduled');
