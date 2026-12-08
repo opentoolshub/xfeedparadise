@@ -28,6 +28,7 @@
   }
   const tell = text => { if (message) message.textContent = text; };
   const dateText = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const whenText = ms => new Date(ms).toLocaleString([], Math.abs(ms - Date.now()) < 6 * 86400000 ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { dateStyle: 'medium', timeStyle: 'short' });
   const minutes = value => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
   const timeText = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   function input(label, type, parent, value = '') {
@@ -40,53 +41,52 @@
     await api(action, { url: item.canonicalUrl, expectedRevision: item.revision || 0, ...extra });
     await refresh();
   }
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  function tonight() { const d = new Date(); d.setHours(20, 0, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); return +d; }
+  // One click saves to the next review window; the time can be changed afterwards.
+  function quickSave(item, record) {
+    const live = record && record.status !== 'removed';
+    return change('save', { ...item, revision: record?.revision || 0 }, { title: item.title, scheduleKind: 'review',
+      importance: live ? record.importance === true : false, reason: live ? record.reason || '' : '', timeZone: zone() });
+  }
   function open(item) {
     selected = item; form.hidden = !item; panel.hidden = false;
     if (item) {
       form.replaceChildren();
       el('h3', 'Later · ' + (item.title || 'Saved item'), form);
-      const choiceLabel = el('label', 'Target window', form);
-      const choice = el('select', '', choiceLabel);
-      for (const [value, text] of [['review', 'Delivery window (default: Friday review)'], ['tonight', 'Tonight (20:00 local)'], ['custom', 'Choose date and time'], ['break', 'After this break — choose its end']]) el('option', text, choice, { value });
-      const custom = input('Date and time (local)', 'datetime-local', form);
-      const dueLabel = el('p', '', form);
-      const important = input('Important to me (does not bypass quiet hours)', 'checkbox', form, item.importance);
-      const reason = input('Why return to this? (optional)', 'text', form, item.reason || ''); reason.maxLength = 200;
-      const urgent = input('Truly urgent — bypass quiet hours until deadline', 'checkbox', form);
-      const urgentReason = input('Urgent reason (required for bypass)', 'text', form); urgentReason.maxLength = 200;
-      const deadline = input('Urgent deadline (within 24 hours)', 'datetime-local', form);
+      let busy = false;
+      // Every choice saves in one click. Extras below apply to whichever time is picked.
+      const save = async (kind, when) => {
+        if (busy) return; busy = true;
+        try {
+          const due = when();
+          if (!Number.isFinite(due)) { tell('Choose a date and time first.'); return; }
+          await change('save', item, { title: item.title, scheduleKind: kind, dueAtUtc: due,
+            importance: important.checked, reason: reason.value,
+            urgentRequested: urgent.checked, urgentReason: urgent.checked ? urgentReason.value : '', urgentUntil: urgent.checked ? localInput(deadline.value) : 0,
+            timeZone: zone() });
+          tell('Saved for ' + dateText(due) + '.');
+          form.hidden = true; selected = null;
+        } catch (error) { tell(error.message + ' · original remains visible.'); }
+        finally { busy = false; }
+      };
+      const first = button('Next review · ' + whenText(XFPSecretary.nextReview(Date.now(), snapshot.config)), form, () => save('review', () => XFPSecretary.nextReview(Date.now(), snapshot.config)));
+      button('Tonight · ' + whenText(tonight()), form, () => save('instant', tonight));
+      const custom = input('Or pick a time', 'datetime-local', form);
+      button('Set time', form, () => save('instant', () => localInput(custom.value)));
+      const more = el('details', '', form); el('summary', 'More options', more);
+      const important = input('Important to me', 'checkbox', more, item.importance);
+      const reason = input('Why return to this?', 'text', more, item.reason || ''); reason.maxLength = 200;
+      const urgent = input('Urgent — show during quiet hours until a deadline', 'checkbox', more);
+      const urgentReason = input('Urgent reason', 'text', more); urgentReason.maxLength = 200;
+      const deadline = input('Urgent deadline (within 24 hours)', 'datetime-local', more);
       function localInput(value) {
         const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
         if (!match) return NaN;
         return +XFPSecretary.localTime(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]) * 60 + Number(match[5]));
       }
-      function resolve() {
-        if (choice.value === 'review') return XFPSecretary.nextReview(Date.now(), snapshot.config);
-        if (choice.value === 'tonight') { const d = new Date(); d.setHours(20, 0, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); return +d; }
-        return localInput(custom.value);
-      }
-      function preview() {
-        const due = resolve(); dueLabel.textContent = Number.isFinite(due) ? 'Target: ' + dateText(due) + '. Quiet windows delay presentation; missed review windows wait for the next delivery window.' : 'Choose an explicit date and time.';
-        if (urgent.checked && Number.isFinite(localInput(deadline.value))) dueLabel.textContent += ' Urgent bypass deadline: ' + dateText(localInput(deadline.value)) + '.';
-        custom.required = ['custom', 'break'].includes(choice.value);
-      }
-      choice.addEventListener('change', preview); custom.addEventListener('input', preview); urgent.addEventListener('change', preview); deadline.addEventListener('input', preview); preview();
-      const save = el('button', 'Save for later', form, { type: 'submit' });
-      form.onsubmit = async event => {
-        event.preventDefault(); save.disabled = true;
-        try {
-          const due = resolve();
-          await change('save', item, { title: item.title, scheduleKind: choice.value === 'review' ? 'review' : 'instant', dueAtUtc: due,
-            importance: important.checked, reason: reason.value,
-            urgentRequested: urgent.checked, urgentReason: urgent.checked ? urgentReason.value : '', urgentUntil: urgent.checked ? localInput(deadline.value) : 0,
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-          tell('Saved for ' + dateText(due) + ' · local to this browser. Remove to undo.');
-          form.hidden = true; selected = null;
-        } catch (error) { tell(error.message + ' · original remains visible.'); }
-        finally { save.disabled = false; }
-      };
       button('Cancel', form, () => { form.hidden = true; selected = null; });
-      choice.focus();
+      first.focus();
     }
     render();
   }
@@ -101,8 +101,7 @@
     const scheduled = snapshot.items.filter(i => i.status === 'scheduled' && !i.ready).sort((a, b) => a.dueAtUtc - b.dueAtUtc);
     const saved = snapshot.items.filter(i => i.status === 'saved');
     cue.textContent = ready.length + ' ready · Later';
-    el('p', 'Review digest · ' + ready.length + ' ready · ' + scheduled.length + ' scheduled · ' + saved.length + ' saved', list);
-    el('p', 'Discovery only. Source messages and notifications are never scheduled here. Browser closed? Review at next open; no push alerts.', list);
+    el('p', ready.length + ' ready · ' + scheduled.length + ' scheduled · ' + saved.length + ' saved. Kept in this browser only; no push alerts.', list);
     for (const [title, items] of [['Ready', ready], ['Scheduled', scheduled], ['Saved', saved], ['Done', snapshot.items.filter(i => i.status === 'done')]]) {
       const group = el('section', '', list); el('h3', title + ' (' + items.length + ')', group);
       let count = 0;
@@ -111,7 +110,7 @@
         el('a', (item.importance ? 'Important · ' : '') + (item.title || item.canonicalUrl), row, { href: item.canonicalUrl, target: '_blank', rel: 'noopener noreferrer' });
         el('p', (item.reason ? item.reason + ' · ' : '') + 'Target: ' + dateText(item.dueAtUtc), row);
         if (item.status !== 'done') {
-          button('Reschedule', row, () => open(item)).dataset.focusKey = item.id + ':reschedule';
+          button('Change time', row, () => open(item)).dataset.focusKey = item.id + ':reschedule';
           button('Keep saved', row, () => change('saved', item)).dataset.focusKey = item.id + ':saved';
           button('Done', row, () => change('done', item)).dataset.focusKey = item.id + ':done';
         }
@@ -151,7 +150,7 @@
     el('style', `:host{all:initial;font:14px system-ui,sans-serif;color:#e2e8f0}*{box-sizing:border-box}button,input,select{font:inherit}button,a,input,select{min-height:44px}button{cursor:pointer;border:1px solid #475569;border-radius:7px;padding:8px;background:#253247;color:#f1f5f9;margin:3px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #a78bfa;outline-offset:2px}button:disabled{opacity:.5}a{color:#c4b5fd;display:block;overflow-wrap:anywhere;padding:6px}label{display:block;margin:8px 0}input:not([type=checkbox]),select{display:block;width:100%;background:#172033;color:#fff;border:1px solid #64748b;border-radius:4px;padding:6px}h2,h3{margin:12px 0 6px}p{margin:6px 0;color:#cbd5e1;line-height:1.45}.item{border-top:1px solid #475569;padding:8px 0}[hidden]{display:none!important}#cue{${popup ? '' : 'position:fixed;bottom:14px;left:14px;z-index:2147483600;'}background:#172033}#panel{${popup ? '' : 'position:fixed;bottom:72px;left:12px;z-index:2147483601;'}width:min(380px,calc(100vw - 24px));max-height:75vh;overflow:auto;border:1px solid #64748b;border-radius:10px;background:#172033;padding:14px;box-shadow:0 8px 24px #0005}#message{white-space:pre-wrap}`, root);
     cue = button('Later', root, () => open()); cue.id = 'cue';
     panel = el('section', '', root, { id: 'panel', 'aria-label': 'Later review and scheduling' }); panel.hidden = !popup;
-    el('h2', 'Later · your secretary', panel);
+    el('h2', 'Later', panel);
     button('Close', panel, () => { panel.hidden = true; cue.focus(); });
     panel.addEventListener('keydown', e => { if (e.key === 'Escape') { panel.hidden = true; cue.focus(); } });
     message = el('p', '', panel, { id: 'message', role: 'status', 'aria-live': 'polite' });
@@ -206,17 +205,32 @@
     if (!row) {
       row = el('div', '', article, { class: 'xfps-row', 'data-xfp-secretary': 'row' });
     }
-    const signature = JSON.stringify([item.id, record?.revision, record?.ready, collapsed]);
+    const signature = JSON.stringify([item.id, record?.revision, record?.ready, record?.dueAtUtc, collapsed]);
     if (rowSignatures.get(article) === signature && row.childNodes.length) return;
     rowSignatures.set(article, signature);
     const focusedLabel = row.contains(document.activeElement) ? document.activeElement.textContent : null;
     row.replaceChildren();
+    const status = () => row.querySelector('[role=status]') || el('span', '', row, { role: 'status' });
+    const act = (label, action) => {
+      const b = el('button', label, row, { type: 'button' });
+      b.addEventListener('click', async event => {
+        event.preventDefault(); event.stopPropagation();
+        if (b.disabled) return; b.disabled = true;
+        try { await action(); } catch (error) { if (row.isConnected) status().textContent = ' ' + error.message + ' · nothing was changed.'; }
+        finally { b.disabled = false; }
+      });
+      return b;
+    };
     if (collapsed) {
-      el('span', (record.ready ? 'Ready · ' : 'Later · ') + dateText(record.dueAtUtc) + (record.reason ? ' · ' + record.reason : ''), row);
-      button('Show now', row, () => { shown.add(item.id); reconcile(article, item); });
-      button('Reschedule', row, () => open(record));
-      button('Remove / Undo', row, () => change('remove', record));
-    } else button('Later', row, () => open(record && record.status !== 'removed' ? record : { ...item, revision: record?.revision || 0 }));
+      el('span', (record.ready ? 'Ready · ' : 'Later · ') + whenText(record.dueAtUtc) + (record.reason ? ' · ' + record.reason : ''), row);
+      act('Undo', () => change('remove', record));
+      act('Change time', () => open(record));
+      act('Show now', () => { shown.add(item.id); reconcile(article, item); });
+    } else if (record?.status === 'scheduled') {
+      act('Hide until ' + whenText(record.dueAtUtc), () => { shown.delete(item.id); reconcile(article, item); });
+      act('Change time', () => open(record));
+      act('Undo', () => change('remove', record));
+    } else act('Later', () => quickSave(item, record));
     if (focusedLabel) ([...row.querySelectorAll('button')].find(node => node.textContent === focusedLabel) || row.querySelector('button') || cue).focus();
   }
   function attach(article) {
