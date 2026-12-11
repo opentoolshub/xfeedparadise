@@ -40,8 +40,9 @@
   // A held post waits for its AI score before it is saved. If none has arrived after
   // SCORE_RETRY it is asked for once more (a post first seen while scoring was
   // unavailable was never queued; one still out with the provider is not asked twice).
-  // After SCORE_WAIT, which is longer than one scoring request may take, it is saved
-  // on the score it has, so it is not left held and unsaved. The wait belongs to the
+  // After SCORE_WAIT it is saved on the score it has, so it is not left held and
+  // unsaved. A slow provider, a fallback provider or a backlog can take longer than
+  // that; a score arriving after the save can still hide the post. The wait belongs to the
   // post, not to its card, so it survives the page recycling the post's element.
   const SCORE_RETRY = 5000, SCORE_WAIT = 25000;
   const windDownWaits = new Map(); // post id -> { since, asked }

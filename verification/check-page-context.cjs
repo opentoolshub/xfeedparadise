@@ -634,6 +634,7 @@ async function windDownScores(browser) {
   await b.slow(text => window.scoreRequests.filter(t => t === text).length === 2, text);
   assert.equal(await b.sentFor(63), 0, 'not saved at the retry');
   // The page recycles the post's element. The wait belongs to the post, so it does not start again.
+  await never.page.waitForTimeout(6000);   // recycle well into the wait, so a wait that started again would end clearly late
   await never.page.evaluate(() => document.getElementById('cell63').remove());
   await never.page.waitForTimeout(300);
   await never.add(post(63, 'friend', { text }));
@@ -641,7 +642,7 @@ async function windDownScores(browser) {
   // Still no score: saved on the score it has, about 25 seconds after it was first held.
   await b.rowStarts(63, 'Saved for later');
   const elapsed = Date.now() - started;
-  assert.ok(elapsed > 20000 && elapsed < 31000, 'saved about 25 seconds after it was first held, not after the recycle: ' + elapsed);
+  assert.ok(elapsed > 20000 && elapsed < 29000, 'saved about 25 seconds after it was first held, not after the recycle: ' + elapsed);
   assert.deepEqual([await b.sentFor(63), await b.asked(text)], [1, 2], 'saved once; asked once at first and once more, not again after the recycle');
   return await late.close() + await never.close() + 8;
 }

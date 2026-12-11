@@ -214,6 +214,12 @@ test('clearing what wind-down saved takes one request and leaves the person’s 
   for (let n = 0; n < S.AUTO.perNight; n++) await single.secretary({ action: 'remove', operationId: 'operation-own-' + (++operation), url: post(6500 + n).url, expectedRevision: 1 });
   single.clock.now = at(22, 30) + 86400000;
   assert.equal(await single.tab().defer(post(6998)), 'Saved for the morning');
+  // Removing tonight's saves one by one does not reopen tonight either.
+  const same = fixture(at(22)); await same.mode.load();
+  for (let n = 0; n < S.AUTO.perNight; n++) await same.tab().defer(post(6700 + n));
+  for (let n = 0; n < S.AUTO.perNight; n++) await same.secretary({ action: 'remove', operationId: 'operation-own-' + (++operation), url: post(6700 + n).url, expectedRevision: 1 });
+  same.clock.now = at(23, 30);
+  assert.equal(await same.tab().defer(post(6997)), null);
   // A page drops its "Saved" label when the queue no longer holds the post.
   const page = fixture(at(23, 30)); await page.mode.load();
   await page.mode.defer(loud); await page.mode.defer(post(310));
