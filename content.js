@@ -39,12 +39,18 @@
   const onHome = () => location.pathname === '/home' || location.pathname === '/';
   // A held post waits for its AI score before it is saved. If none has arrived after
   // SCORE_RETRY it is asked for once more (a post first seen while scoring was
-  // unavailable was never queued); after SCORE_WAIT it is saved on the score it has,
-  // so it is never left held and unsaved.
-  const SCORE_RETRY = 5000, SCORE_WAIT = 15000;
-  let windDownSettleTimer = null;
+  // unavailable was never queued; one still out with the provider is not asked twice).
+  // After SCORE_WAIT, which is longer than one scoring request may take, it is saved
+  // on the score it has, so it is not left held and unsaved. The wait belongs to the
+  // post, not to its card, so it survives the page recycling the post's element.
+  const SCORE_RETRY = 5000, SCORE_WAIT = 25000;
+  const windDownWaits = new Map(); // post id -> { since, asked }
+  let windDownSettleTimer = null, windDownSettleDue = 0;
   function settleWindDownLater(delay) {
-    if (windDownSettleTimer) return;
+    const due = Date.now() + delay + 200;
+    if (windDownSettleTimer && windDownSettleDue <= due) return; // an earlier wake is already set
+    clearTimeout(windDownSettleTimer);
+    windDownSettleDue = due;
     windDownSettleTimer = setTimeout(() => { windDownSettleTimer = null; reprocessVisibleTweets(); }, delay + 200);
   }
   let windDownTold = null;
@@ -61,7 +67,7 @@
   function watchWindDown() {
     if (!windDown) return;
     let phase = windDown.status().phase;
-    const refresh = () => { phase = windDown.status().phase; announceWindDown(); reprocessVisibleTweets(); };
+    const refresh = () => { phase = windDown.status().phase; if (!windDown.status().goal) windDownWaits.clear(); announceWindDown(); reprocessVisibleTweets(); };
     chrome.storage.onChanged.addListener((changes, area) => {
       // Later changed: a row must not go on saying "Saved for the morning" for a post that was removed or cleared.
       if (area === 'local' && changes[XFPWindDown.QUEUE_KEY]) {
@@ -430,21 +436,21 @@
     // A post that would otherwise be shown is deferred, not dropped: it is offered
     // to the Later queue, which bounds automatic saves (see secretary.js).
     // Wait for the final score: a post the model then rates below the threshold was never going to be shown.
+    const deferrable = card.heldForWindDown && ['stub', 'dim', 'hidden'].includes(presentation) && !card.deferRequested && card.tweet.authorId !== 'unknown';
     const scorePending = card.scoreSource !== 'ai' && settings.useAI && VibeFilter.hasAI();
     let scoreSettled = !scorePending;
-    if (card.heldForWindDown && scorePending && !card.deferRequested) {
-      card.heldSince = card.heldSince || Date.now();
-      const waited = Date.now() - card.heldSince;
+    if (deferrable && scorePending) {
+      let wait = windDownWaits.get(card.tweet.id);
+      if (!wait) windDownWaits.set(card.tweet.id, wait = { since: Date.now(), asked: false });
+      const waited = Date.now() - wait.since;
       if (waited >= SCORE_WAIT) scoreSettled = true;
       else {
-        if (waited >= SCORE_RETRY && !card.rescoreAsked) {
-          card.rescoreAsked = true;
-          VibeFilter.queueForAIScoring(card.tweet.id, card.tweet.text);
-        }
+        // Counts as asked only when a request was really queued; one still out is left to finish.
+        if (waited >= SCORE_RETRY && !wait.asked) wait.asked = VibeFilter.queueForAIScoring(card.tweet.id, card.tweet.text) === true;
         settleWindDownLater(waited < SCORE_RETRY ? SCORE_RETRY - waited : SCORE_WAIT - waited);
       }
     }
-    if (card.heldForWindDown && scoreSettled && ['stub', 'dim', 'hidden'].includes(presentation) && !card.deferRequested && card.tweet.authorId !== 'unknown') {
+    if (deferrable && scoreSettled) {
       card.deferRequested = true;
       windDown.defer({ id: card.tweet.id, url: card.tweet.url, text: card.tweet.text }).then(label => {
         if (label && cards.get(article) === card && card.presentation === 'stub' && card.heldForWindDown) {
@@ -607,6 +613,7 @@
       countedIds.clear();
       removeBanner();
       for (const [article, card] of cards) clearCard(article, card);
+      windDownWaits.clear();
     }
 
     const previousViewer = viewer;

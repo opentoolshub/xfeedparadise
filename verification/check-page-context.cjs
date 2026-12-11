@@ -596,25 +596,48 @@ async function windDownHolds(browser) {
 const windDownManual = () => ({ enabled: false, bedtime: 1380, leadMinutes: 60, wake: 420, calmAuthors: [], avoidAuthors: [], skipUntil: null, manualUntil: Date.now() + 3600000 });
 
 async function windDownScores(browser) {
-  // The scoring provider never returns a score for this post (the fixture answers null).
-  const text = 'Wonderful lunch with a kind friend today';
-  const { page, check, close } = await fixture(browser, {
-    sync: { xfpWindDownV1: windDownManual(), vibeFilterSettings: { useAI: true, showScores: true, filterMode: 'label' } },
-    posts: post(63, 'friend', { text })
+  const settings = { xfpWindDownV1: windDownManual(), vibeFilterSettings: { useAI: true, showScores: true, filterMode: 'label' } };
+  const tools = page => ({
+    slow: (condition, data) => page.waitForFunction(condition, data, { timeout: 40000 }),
+    sentFor: id => page.evaluate(id => window.queued.filter(m => m.url.endsWith('/status/' + id)).length, id),
+    asked: value => page.evaluate(value => window.scoreRequests.filter(t => t === value).length, value),
+    rowStarts: (id, label) => page.waitForFunction(({ id, label }) => document.getElementById('p' + id)?.previousElementSibling?.textContent.startsWith(label), { id, label }, { timeout: 40000 })
   });
-  const slow = (condition, data) => page.waitForFunction(condition, data, { timeout: 25000 });
-  const sent = () => page.evaluate(() => window.queued.length);
-  const asked = () => page.evaluate(text => window.scoreRequests.filter(t => t === text).length, text);
-  await check(() => document.getElementById('p63').hidden && document.getElementById('p63').previousElementSibling?.textContent.startsWith('Held for wind-down'));
-  await check(text => window.scoreRequests.includes(text), text);
-  assert.deepEqual([await sent(), await asked()], [0, 1]);
+
+  // 1. The provider answers slowly: the request stays out until the test resolves it.
+  const slowText = 'fixture-delay-slow lunch with a kind friend';
+  const late = await fixture(browser, { sync: settings, posts: post(69, 'friend', { text: slowText }) });
+  const a = tools(late.page);
+  await late.check(slowText => !!window.pendingScores[slowText]?.length, slowText);
+  await a.rowStarts(69, 'Held for wind-down');
+  // Past the retry point it is not asked for a second time: that would be paid for twice.
+  await late.page.waitForTimeout(6500);
+  assert.deepEqual([await a.asked(slowText), await a.sentFor(69)], [1, 0], 'a request still out is not repeated, and nothing is saved yet');
+  await late.page.evaluate(slowText => window.pendingScores[slowText][0](60), slowText);
+  await a.rowStarts(69, 'Saved for later');
+  assert.deepEqual([await a.asked(slowText), await a.sentFor(69)], [1, 1]);
+
+  // 2. The provider never returns a score for this post (the fixture answers null).
+  const text = 'Wonderful lunch with a kind friend today';
+  const never = await fixture(browser, { sync: settings, posts: post(63, 'friend', { text }) });
+  const started = Date.now(), b = tools(never.page);
+  await b.rowStarts(63, 'Held for wind-down');
+  await never.check(text => window.scoreRequests.includes(text), text);
+  assert.deepEqual([await b.sentFor(63), await b.asked(text)], [0, 1]);
   // After a few seconds it is asked for once more, and still not saved.
-  await slow(text => window.scoreRequests.filter(t => t === text).length === 2, text);
-  assert.equal(await sent(), 0, 'not saved at the retry');
-  // Still unknown: saved on the score it has, not left held and unsaved.
-  await slow(() => document.getElementById('p63').previousElementSibling?.textContent.startsWith('Saved for later'));
-  assert.deepEqual([await sent(), await asked()], [1, 2]);
-  return await close() + 4;
+  await b.slow(text => window.scoreRequests.filter(t => t === text).length === 2, text);
+  assert.equal(await b.sentFor(63), 0, 'not saved at the retry');
+  // The page recycles the post's element. The wait belongs to the post, so it does not start again.
+  await never.page.evaluate(() => document.getElementById('cell63').remove());
+  await never.page.waitForTimeout(300);
+  await never.add(post(63, 'friend', { text }));
+  await b.rowStarts(63, 'Held for wind-down');
+  // Still no score: saved on the score it has, about 25 seconds after it was first held.
+  await b.rowStarts(63, 'Saved for later');
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed > 20000 && elapsed < 31000, 'saved about 25 seconds after it was first held, not after the recycle: ' + elapsed);
+  assert.deepEqual([await b.sentFor(63), await b.asked(text)], [1, 2], 'saved once; asked once at first and once more, not again after the recycle');
+  return await late.close() + await never.close() + 8;
 }
 
 async function windDownGuards(browser) {
@@ -626,10 +649,10 @@ async function windDownGuards(browser) {
   });
   const sentFor = (page, id) => page.evaluate(id => window.queued.filter(m => m.url.endsWith('/status/' + id)).length, id);
   await scored.check(kind => pendingScores['fixture-delay-fine ' + kind]?.length && pendingScores['fixture-delay-low ' + kind]?.length, kind);
-  await scored.check(() => [61, 62].every(id => document.getElementById('p' + id).hidden &&
-    document.getElementById('p' + id).previousElementSibling?.textContent.startsWith('Held for wind-down')));
+  await scored.check(() => [61, 62].every(id => document.getElementById('p' + id).hidden));
   await scored.page.waitForTimeout(600);   // long enough for a premature save to have been sent
   assert.equal(await scored.page.evaluate(() => window.queued.length), 0, 'nothing is saved while the score is out');
+  await scored.check(() => [61, 62].every(id => document.getElementById('p' + id).previousElementSibling?.textContent.startsWith('Held for wind-down')));
   await scored.page.evaluate(kind => { pendingScores['fixture-delay-fine ' + kind][0](60); pendingScores['fixture-delay-low ' + kind][0](-85); }, kind);
   await scored.check(() => document.getElementById('p61').previousElementSibling?.textContent.startsWith('Saved for later'));
   await scored.check(() => document.getElementById('p62').previousElementSibling?.textContent.startsWith('Hidden by XFeed Paradise'));
@@ -663,7 +686,7 @@ async function windDownGuards(browser) {
     new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('xfp-toast')) window.toasts++; })
       .observe(document.body, { childList: true });
   });
-  // The same wind-down, written again (as another tab or the popup would), and a re-read of the page.
+  // The same wind-down, written again (as another tab or the popup would). Each write reaches the notice code; the added post only lets the page settle.
   for (let n = 1; n <= 3; n++) {
     await told.page.evaluate(n => chrome.storage.sync.get('xfpWindDownV1').then(stored => chrome.storage.sync.set({ xfpWindDownV1: { ...stored.xfpWindDownV1, calmAuthors: ['calm' + n] } })), n);
     await told.add(post(68 + n, 'slowrivers', { text: 'Rain on the lake at dusk, quietly.' }));

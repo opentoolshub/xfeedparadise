@@ -41,6 +41,7 @@ const VibeFilter = {
 
   // Batch processing
   batchQueue: [],
+  pendingAI: new Set(), // [id, text] keys queued or out for scoring
   batchProcessing: false,
   batchSize: 10, // Smaller batches for faster response
   batchDelay: 150, // Very short delay - fire fast!
@@ -70,17 +71,23 @@ const VibeFilter = {
   },
 
   // Queue a tweet for batch AI scoring
+  // Returns true when the tweet was added to the queue.
   queueForAIScoring(tweetId, text, callback) {
-    if (!this.settings.useAI) return;
+    if (!this.settings.useAI) return false;
 
     if (!this.hasAI()) {
       this.debug('No AI provider available, skipping AI queue');
-      return;
+      return false;
     }
 
     // Skip if already cached with AI score
     const cached = this.getCachedScore(tweetId, text);
-    if (cached && cached.source === 'ai') return;
+    if (cached && cached.source === 'ai') return false;
+
+    // Already waiting in the queue or out with the provider: do not pay for it twice.
+    const pending = JSON.stringify([tweetId, text]);
+    if (this.pendingAI.has(pending)) return false;
+    this.pendingAI.add(pending);
 
     this.batchQueue.push({ tweetId, text, callback });
     this.debug(`Queued tweet ${tweetId}. Queue: ${this.batchQueue.length}, provider: ${this.provider.primaryName}`);
@@ -99,6 +106,7 @@ const VibeFilter = {
       this.batchTimeout = null;
       this.processBatchQueue();
     }
+    return true;
   },
 
   // Ask the background worker to score a batch (primary, then fallback).
@@ -137,6 +145,7 @@ const VibeFilter = {
 
       if (!this.hasAI()) {
         this.scoreWithKeywords(batch);
+        for (const item of batch) this.pendingAI.delete(JSON.stringify([item.tweetId, item.text]));
         continue;
       }
 
@@ -169,6 +178,7 @@ const VibeFilter = {
         console.warn('🌴 XFP: No AI provider available right now. Using keyword scoring.');
         this.scoreWithKeywords(batch);
       }
+      for (const item of batch) this.pendingAI.delete(JSON.stringify([item.tweetId, item.text]));
     }
 
     this.batchProcessing = false;
