@@ -613,6 +613,68 @@ async function windDownScores(browser) {
   return await close() + 4;
 }
 
+async function windDownGuards(browser) {
+  const kind = 'lunch with a kind friend';
+  // 1. A held post is not offered to Later until its AI score is in.
+  const scored = await fixture(browser, {
+    sync: { xfpWindDownV1: windDownManual(), vibeFilterSettings: { useAI: true, showScores: true, filterMode: 'label' } },
+    posts: post(61, 'friend', { text: 'fixture-delay-fine ' + kind }) + post(62, 'friend', { text: 'fixture-delay-low ' + kind })
+  });
+  const sentFor = (page, id) => page.evaluate(id => window.queued.filter(m => m.url.endsWith('/status/' + id)).length, id);
+  await scored.check(kind => pendingScores['fixture-delay-fine ' + kind]?.length && pendingScores['fixture-delay-low ' + kind]?.length, kind);
+  await scored.check(() => [61, 62].every(id => document.getElementById('p' + id).hidden &&
+    document.getElementById('p' + id).previousElementSibling?.textContent.startsWith('Held for wind-down')));
+  await scored.page.waitForTimeout(600);   // long enough for a premature save to have been sent
+  assert.equal(await scored.page.evaluate(() => window.queued.length), 0, 'nothing is saved while the score is out');
+  await scored.page.evaluate(kind => { pendingScores['fixture-delay-fine ' + kind][0](60); pendingScores['fixture-delay-low ' + kind][0](-85); }, kind);
+  await scored.check(() => document.getElementById('p61').previousElementSibling?.textContent.startsWith('Saved for later'));
+  await scored.check(() => document.getElementById('p62').previousElementSibling?.textContent.startsWith('Hidden by XFeed Paradise'));
+  assert.deepEqual([await sentFor(scored.page, 61), await sentFor(scored.page, 62)], [1, 0], 'a post the model rates below the threshold is never saved');
+
+  // 2. One request per post, however often the page is re-read, even when Later refuses it.
+  const once = await fixture(browser, {
+    sync: { xfpWindDownV1: windDownManual(), vibeFilterSettings: { useAI: false, showScores: true, filterMode: 'label' } },
+    posts: post(60, 'slowrivers', { text: 'Rain on the lake at dusk, quietly.' })
+  });
+  await once.page.evaluate(() => { window.queueFull = true; });
+  await once.navigate('/home', post(64, 'friend', { text: 'Wonderful ' + kind }));
+  await once.check(() => document.getElementById('p64').previousElementSibling?.textContent.startsWith('Held for wind-down') && window.queued.length === 1);
+  for (const id of [65, 66, 67]) {
+    await once.add(post(id, 'slowrivers', { text: 'Rain on the lake at dusk, quietly.' }));
+    await once.state(id, 'visible');
+  }
+  await once.page.evaluate(() => window.receive({ type: 'UPDATE_SETTINGS', settings: { showScores: false } }));
+  await once.page.evaluate(() => window.receive({ type: 'UPDATE_SETTINGS', settings: { showScores: true } }));
+  await once.page.waitForTimeout(400);
+  assert.equal(await sentFor(once.page, 64), 1, 'the same post is offered once');
+
+  // 3. The notice is shown once per phase, not on every change or re-read.
+  const told = await fixture(browser, {
+    sync: { xfpWindDownV1: windDownManual(), vibeFilterSettings: { useAI: false, showScores: true, filterMode: 'label' } },
+    posts: post(68, 'friend', { text: 'Wonderful ' + kind })
+  });
+  await told.check(() => [...document.querySelectorAll('.xfp-toast')].some(toast => toast.textContent.includes('Wind-down · calm posts only on Home')));
+  await told.page.evaluate(() => {
+    window.toasts = 0;
+    new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('xfp-toast')) window.toasts++; })
+      .observe(document.body, { childList: true });
+  });
+  // The same wind-down, written again (as another tab or the popup would), and a re-read of the page.
+  for (let n = 1; n <= 3; n++) {
+    await told.page.evaluate(n => chrome.storage.sync.get('xfpWindDownV1').then(stored => chrome.storage.sync.set({ xfpWindDownV1: { ...stored.xfpWindDownV1, calmAuthors: ['calm' + n] } })), n);
+    await told.add(post(68 + n, 'slowrivers', { text: 'Rain on the lake at dusk, quietly.' }));
+    await told.state(68 + n, 'visible');
+  }
+  await told.page.waitForTimeout(400);
+  assert.equal(await told.page.evaluate(() => window.toasts), 0, 'the notice is not repeated within a phase');
+  // Ending wind-down and starting it again is a new occasion, and is announced.
+  await told.page.evaluate(() => chrome.storage.sync.get('xfpWindDownV1').then(stored => chrome.storage.sync.set({ xfpWindDownV1: { ...stored.xfpWindDownV1, manualUntil: null } })));
+  await told.check(() => !document.getElementById('p68').hidden);
+  await told.page.evaluate(() => chrome.storage.sync.get('xfpWindDownV1').then(stored => chrome.storage.sync.set({ xfpWindDownV1: { ...stored.xfpWindDownV1, manualUntil: Date.now() + 3600000 } })));
+  await told.check(() => window.toasts === 1);
+  return await scored.close() + await once.close() + await told.close() + 4;
+}
+
 (async () => {
   const browser = await chromium.launch({
     channel: process.env.XFP_CHROME_CHANNEL || 'chrome', chromiumSandbox: true, headless: true
@@ -620,7 +682,7 @@ async function windDownScores(browser) {
   try {
     const checks = await browsingAndParticipation(browser) + await overridesAndLateScores(browser) +
       await identityFallbacks(browser) + await popupPreferences(browser) +
-      await refinementHandoff(browser) + await isolatedStubRemoval(browser) + await windDownHolds(browser) + await windDownScores(browser);
+      await refinementHandoff(browser) + await isolatedStubRemoval(browser) + await windDownHolds(browser) + await windDownScores(browser) + await windDownGuards(browser);
     console.log(`PASS: ${checks} sandboxed Chrome fixture checks, plus keyboard, settings and zero page errors`);
   } finally {
     await browser.close();
