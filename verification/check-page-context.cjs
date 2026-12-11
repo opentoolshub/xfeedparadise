@@ -52,6 +52,7 @@ function setup({ local = {}, sync = {} } = {}) {
         if (message.type === 'XFP_SECRETARY' && message.action === 'list') return { schemaVersion: 1, revision: 1, config: {}, items: window.queueItems || [], now: Date.now() };
         if (message.type === 'XFP_SECRETARY') { window.queued.push(structuredClone(message)); return window.queueFull ? { ok: true, saved: false, full: true } : { ok: true, saved: true, revision: window.queued.length }; }
         if (message.type !== 'XFP_SCORE_BATCH') throw Error('Unexpected scoring call');
+        window.scoreRequests.push(...message.texts);
         const scores = await Promise.all(message.texts.map(text => {
           if (!text.startsWith('fixture-delay')) return null;
           return new Promise(resolve => (window.pendingScores[text] ||= []).push(resolve));
@@ -70,6 +71,7 @@ function setup({ local = {}, sync = {} } = {}) {
   };
   window.pendingScores = {};
   window.queued = [];
+  window.scoreRequests = [];
 }
 
 async function fixture(browser, { host = 'x.com', route = '/home', posts = '', nav = profile('Mine'),
@@ -587,6 +589,30 @@ async function windDownHolds(browser) {
   return await close() + await hide.close() + await off.close() + await broken.close() + await later.close();
 }
 
+const windDownManual = () => ({ enabled: false, bedtime: 1380, leadMinutes: 60, wake: 420, calmAuthors: [], avoidAuthors: [], skipUntil: null, manualUntil: Date.now() + 3600000 });
+
+async function windDownScores(browser) {
+  // The scoring provider never returns a score for this post (the fixture answers null).
+  const text = 'Wonderful lunch with a kind friend today';
+  const { page, check, close } = await fixture(browser, {
+    sync: { xfpWindDownV1: windDownManual(), vibeFilterSettings: { useAI: true, showScores: true, filterMode: 'label' } },
+    posts: post(63, 'friend', { text })
+  });
+  const slow = (condition, data) => page.waitForFunction(condition, data, { timeout: 25000 });
+  const sent = () => page.evaluate(() => window.queued.length);
+  const asked = () => page.evaluate(text => window.scoreRequests.filter(t => t === text).length, text);
+  await check(() => document.getElementById('p63').hidden && document.getElementById('p63').previousElementSibling?.textContent.startsWith('Held for wind-down'));
+  await check(text => window.scoreRequests.includes(text), text);
+  assert.deepEqual([await sent(), await asked()], [0, 1]);
+  // After a few seconds it is asked for once more, and still not saved.
+  await slow(text => window.scoreRequests.filter(t => t === text).length === 2, text);
+  assert.equal(await sent(), 0, 'not saved at the retry');
+  // Still unknown: saved on the score it has, not left held and unsaved.
+  await slow(() => document.getElementById('p63').previousElementSibling?.textContent.startsWith('Saved for later'));
+  assert.deepEqual([await sent(), await asked()], [1, 2]);
+  return await close() + 4;
+}
+
 (async () => {
   const browser = await chromium.launch({
     channel: process.env.XFP_CHROME_CHANNEL || 'chrome', chromiumSandbox: true, headless: true
@@ -594,7 +620,7 @@ async function windDownHolds(browser) {
   try {
     const checks = await browsingAndParticipation(browser) + await overridesAndLateScores(browser) +
       await identityFallbacks(browser) + await popupPreferences(browser) +
-      await refinementHandoff(browser) + await isolatedStubRemoval(browser) + await windDownHolds(browser);
+      await refinementHandoff(browser) + await isolatedStubRemoval(browser) + await windDownHolds(browser) + await windDownScores(browser);
     console.log(`PASS: ${checks} sandboxed Chrome fixture checks, plus keyboard, settings and zero page errors`);
   } finally {
     await browser.close();

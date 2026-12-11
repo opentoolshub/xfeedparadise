@@ -37,6 +37,16 @@
   // Home is the timeline at /home (or /). Lists, communities, Explore, search, notifications,
   // profiles and threads are places the person went on purpose, and are left alone.
   const onHome = () => location.pathname === '/home' || location.pathname === '/';
+  // A held post waits for its AI score before it is saved. If none has arrived after
+  // SCORE_RETRY it is asked for once more (a post first seen while scoring was
+  // unavailable was never queued); after SCORE_WAIT it is saved on the score it has,
+  // so it is never left held and unsaved.
+  const SCORE_RETRY = 5000, SCORE_WAIT = 15000;
+  let windDownSettleTimer = null;
+  function settleWindDownLater(delay) {
+    if (windDownSettleTimer) return;
+    windDownSettleTimer = setTimeout(() => { windDownSettleTimer = null; reprocessVisibleTweets(); }, delay + 200);
+  }
   let windDownTold = null;
   function announceWindDown() {
     const status = windDown?.status();
@@ -415,7 +425,20 @@
     // A post that would otherwise be shown is deferred, not dropped: it is offered
     // to the Later queue, which bounds automatic saves (see secretary.js).
     // Wait for the final score: a post the model then rates below the threshold was never going to be shown.
-    const scoreSettled = card.scoreSource === 'ai' || !settings.useAI || !VibeFilter.hasAI();
+    const scorePending = card.scoreSource !== 'ai' && settings.useAI && VibeFilter.hasAI();
+    let scoreSettled = !scorePending;
+    if (card.heldForWindDown && scorePending && !card.deferRequested) {
+      card.heldSince = card.heldSince || Date.now();
+      const waited = Date.now() - card.heldSince;
+      if (waited >= SCORE_WAIT) scoreSettled = true;
+      else {
+        if (waited >= SCORE_RETRY && !card.rescoreAsked) {
+          card.rescoreAsked = true;
+          VibeFilter.queueForAIScoring(card.tweet.id, card.tweet.text);
+        }
+        settleWindDownLater(waited < SCORE_RETRY ? SCORE_RETRY - waited : SCORE_WAIT - waited);
+      }
+    }
     if (card.heldForWindDown && scoreSettled && ['stub', 'dim', 'hidden'].includes(presentation) && !card.deferRequested && card.tweet.authorId !== 'unknown') {
       card.deferRequested = true;
       windDown.defer({ id: card.tweet.id, url: card.tweet.url, text: card.tweet.text }).then(label => {
