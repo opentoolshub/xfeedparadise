@@ -174,6 +174,29 @@ test('expiry and rescheduling never cost the person an entry of their own', asyn
   assert.equal((await f.items()).length, 4);
 });
 
+test('clearing what wind-down saved takes one request and leaves the person’s own entries alone', async () => {
+  const f = fixture(at(23, 30));
+  await f.mode.load();
+  await own(f, 'save', plain, { title: 'mine', scheduleKind: 'instant', dueAtUtc: at(23, 45) });
+  for (const n of [301, 302, 303, 304, 305]) await f.mode.defer(post(n));
+  // Three the person acted on: rescheduled, kept, finished. They are theirs now.
+  await f.secretary({ action: 'snooze', operationId: 'operation-own-' + (++operation), url: post(301).url, expectedRevision: 1, scheduleKind: 'instant', dueAtUtc: at(23, 50) });
+  await f.secretary({ action: 'saved', operationId: 'operation-own-' + (++operation), url: post(302).url, expectedRevision: 1 });
+  await f.secretary({ action: 'done', operationId: 'operation-own-' + (++operation), url: post(303).url, expectedRevision: 1 });
+  await f.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) });
+  const state = Object.fromEntries((await f.items()).map(item => [item.id, item.status]));
+  assert.deepEqual(state, { 'x:102': 'scheduled', 'x:301': 'scheduled', 'x:302': 'saved', 'x:303': 'done', 'x:304': 'removed', 'x:305': 'removed' });
+  assert.equal((await f.items()).find(item => item.id === 'x:102').title, 'mine');
+  // Cleared posts are not saved again if they come past later that night; the markers go after a week.
+  assert.equal(await f.tab().defer(post(304)), null);
+  f.clock.now += 8 * 86400000;
+  assert.deepEqual((await f.items()).map(item => item.id).sort(), ['x:102', 'x:301', 'x:302', 'x:303']);
+  // With nothing to clear it changes nothing.
+  const before = JSON.stringify(f.local[S.KEY].items);
+  await f.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) });
+  assert.equal(JSON.stringify(f.local[S.KEY].items), before);
+});
+
 test('nothing is saved outside wind-down, for a refused link, or when the worker cannot be reached', async () => {
   const f = fixture(at(12));
   await f.mode.load();

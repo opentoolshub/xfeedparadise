@@ -119,6 +119,13 @@
           importance: false, reason: text(message.reason, 200), urgentReason: '', urgentUntil: 0, auto: AUTO.kind };
       } else if (message.action === 'settings') state.config = settings(message.config);
       else if (message.action === 'clear') state.items = {};
+      else if (message.action === 'clear-auto') {
+        // One-click dismissal of what wind-down saved. Only automatic saves still waiting are
+        // cleared; anything the person rescheduled, kept or finished is theirs and stays.
+        for (const [id, item] of Object.entries(state.items)) {
+          if (item.auto === AUTO.kind && item.status === 'scheduled') state.items[id] = { id, status: 'removed', revision: item.revision + 1, auto: AUTO.kind, removedAt: now };
+        }
+      }
       else {
         const source = canonical(message.url);
         const old = state.items[source.id];

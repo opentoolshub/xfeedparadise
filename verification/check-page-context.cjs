@@ -450,6 +450,12 @@ async function popupPreferences(browser) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(setup, { local: { popupSettingsExpanded: true } });
+  // Later holds two ready entries: one the person saved, one wind-down saved.
+  await page.addInitScript(() => {
+    const entry = (id, extra) => ({ id: 'x:' + id, site: 'x', canonicalUrl: 'https://x.com/friend/status/' + id, schemaVersion: 1, revision: 1, title: 'Post ' + id,
+      capturedAt: Date.now() - 7200000, dueAtUtc: Date.now() - 3600000, localDate: null, scheduleKind: 'instant', status: 'scheduled', ready: true, importance: false, ...extra });
+    window.queueItems = [entry(11, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(12, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(13, {})];
+  });
   const files = new Set(['popup.html', 'popup.js', 'page-context.js', 'providers.js', 'secretary.js', 'secretary-ui.js', 'wind-down-core.js', 'wind-down-mode.js']);
   await page.route('**/*', request => {
     const url = new URL(request.request().url());
@@ -470,6 +476,22 @@ async function popupPreferences(browser) {
   });
   await page.evaluate(() => chrome.storage.sync.set({ xfp_context_search: 'normal' }));
   assert.equal(await search.inputValue(), 'normal');
+  // Later keeps what wind-down saved out of its "ready" count and list, in a group of its own that clears in one click.
+  const later = () => page.evaluate(() => {
+    const root = document.querySelector('[data-xfp-secretary="owned"]').shadowRoot;
+    return { cue: root.querySelector('#cue').textContent, groups: [...root.querySelectorAll('section h3')].map(node => node.textContent),
+      ready: [...[...root.querySelectorAll('section')].find(section => section.querySelector(':scope > h3')?.textContent.startsWith('Ready')).querySelectorAll('.item a')].map(node => node.textContent),
+      summary: [...root.querySelectorAll('p')].find(node => node.textContent.startsWith('Review digest'))?.textContent };
+  });
+  await page.waitForFunction(() => document.querySelector('[data-xfp-secretary="owned"]')?.shadowRoot.querySelector('#cue')?.textContent.includes('ready'));
+  const shown = await later();
+  assert.equal(shown.cue, '1 ready · Later');
+  assert.deepEqual(shown.ready, ['Post 13']);
+  assert.ok(shown.groups.includes('Ready (1)') && shown.groups.includes('Saved for the morning (2)'), shown.groups.join(', '));
+  assert.match(shown.summary, /1 ready · 0 scheduled · 0 saved · 2 saved for the morning$/);
+  await page.evaluate(() => [...document.querySelector('[data-xfp-secretary="owned"]').shadowRoot.querySelectorAll('button')].find(node => node.textContent === 'Clear saved for the morning').click());
+  await page.waitForFunction(() => window.queued.some(message => message.action === 'clear-auto'));
+  assert.equal(await page.evaluate(() => window.queued.filter(message => message.action === 'clear-auto').length), 1);
   // Wind-down: off by default; the schedule saves on change; start and stop take one click each.
   const windDown = () => page.evaluate(async () => (await chrome.storage.sync.get('xfpWindDownV1')).xfpWindDownV1);
   assert.equal(await page.locator('#windDownEnabled').isChecked(), false);
@@ -497,7 +519,7 @@ async function popupPreferences(browser) {
   assert.ok(parseFloat(await page.locator('#windDownSummary').evaluate(node => getComputedStyle(node).fontSize)) >= 12);
   assert.deepEqual(errors, []);
   await context.close();
-  return 13;
+  return 18;
 }
 
 async function windDownHolds(browser) {
