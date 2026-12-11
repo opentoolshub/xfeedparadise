@@ -4,6 +4,22 @@ A Chrome extension that transforms your X/Twitter feed into a paradise of uplift
 
 ## Features
 
+### Version 1.7.0: Wind-down
+
+Wind-down shifts your X Home timeline to calm posts before bed. It is one mode of the Later secretary: posts held during wind-down are saved for the morning.
+
+- **Off until you turn it on.** In the toolbar popup open **Settings & Stats → Wind-down**, tick **Shift Home to calm posts before bed** and set a bedtime, how long before it the feed starts easing, and when it returns to normal. Defaults: 23:00, one hour before (easing from 22:00), 07:00, in your browser's local time.
+- **Easing**: stimulating posts are held. **Night**: only calm posts stay. Held posts follow your existing Hide / Collapse / Dim choice, and your own posts, **Show** and **Show all** work as before.
+- **Home only** (`/home`). Lists, communities, Explore, search, notifications, profiles, bookmarks and threads are places you went on purpose, so wind-down leaves them alone. Google News and other sites keep their normal behaviour.
+- **Saved for the morning.** A held post that would otherwise have been shown is added to **Later**, due when wind-down ends, and its collapsed row reads "Saved for the morning". A post you already have in Later, or removed from it, is left as you set it.
+- **Bounded.** At most 20 posts are saved per night and 60 at once, automatic saves stop while Later has fewer than 100 free places, and an automatic save you leave untouched is deleted 7 days after it comes due. Reschedule it or mark it Keep saved to keep it. Remove one and it is not saved again that week. Later does not collapse automatic saves on the page; wind-down holds them only on Home and only while it is on. With AI scoring on, a post is saved once its AI score is in. Beyond a bound the row reads "Held for wind-down". Nothing is saved in private windows.
+- **When "the morning" is.** Later's own delivery settings decide when saved posts are offered. With Later's defaults (wake 09:00, quiet until 12:00) that is noon; change them under Later if you want them earlier.
+- **Show everything tonight** in the popup turns wind-down off until it would next start, in one click. **Wind down now** starts it at any hour: for eight hours, or until your wake time if the schedule is on and that is sooner. Only these controls and your schedule start, stop or extend it.
+- **What counts as calm** is decided in your browser. A post is calm when it has at least two different calm words (nature, quiet, breath, music, poetry) and nothing stimulating; it is stimulating when it has news, conflict, urgency, debate or work words. Everything else is unknown: shown while easing, held at night. Optional `calmAuthors` / `avoidAuthors` handle lists in the stored setting override the words. The AI score is not used for this in this version.
+- **Known limits.** The word lists are English. On a hand-checked sample of public posts the lists found few of the calm ones, so at night expect a short feed unless you add calm authors. Promoted posts are treated like any other post. The rating judges the post, never the reader.
+
+The setting uses a shared `winddown.v1` format. `wind-down-core.js` is shared byte for byte with a companion feed app, and its SHA-256 is pinned in `test/wind-down.test.js`. Checked with unit tests and the synthetic Chrome fixture: not yet on live x.com, Safari or iPhone.
+
 ### Version 1.5.0
 
 - **Where to filter on X** in the popup and floating panel controls how filtering works in profiles, threads you are in, search, notifications, and bookmarks. By default, filtering pauses on your profile and bookmarks. In conversations you participate in, search, notifications, and other profiles, Hide and Collapse produce an in-place disclosure. Dim keeps dimming and reports the number dimmed.

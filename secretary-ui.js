@@ -200,7 +200,8 @@
       if (actual) attach(article); return;
     }
     const record = current(item);
-    const collapsed = record?.status === 'scheduled' && !shown.has(item.id);
+    // Automatic saves (wind-down) are never collapsed here: wind-down holds them itself, only on Home and only while it is on.
+    const collapsed = record?.status === 'scheduled' && !record.auto && !shown.has(item.id);
     article.classList.toggle('xfp-secretary-deferred', !!collapsed);
     let row = article.querySelector('.xfps-row');
     if (!row) {

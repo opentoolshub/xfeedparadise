@@ -129,6 +129,42 @@ document.addEventListener('DOMContentLoaded', async () => {
     googleNewsToggle.checked = result.xfp_google_news_enabled !== false;
   });
 
+  // Wind-down: the person's own schedule and tonight's start/stop. If it cannot
+  // load, its section is hidden and the rest of the popup is unaffected.
+  try {
+    const mode = XFPWindDown.createMode(chrome.storage, message => chrome.runtime.sendMessage(message));
+    const field = id => document.getElementById(id);
+    const enabled = field('windDownEnabled'), bedtime = field('windDownBedtime'), lead = field('windDownLead'),
+      wake = field('windDownWake'), summary = field('windDownSummary'), now = field('windDownNow');
+    const form = () => ({ enabled: enabled.checked, bedtime: WindDown.parseClock(bedtime.value), leadMinutes: Number(lead.value), wake: WindDown.parseClock(wake.value) });
+    const render = note => {
+      const s = mode.setting(), status = mode.status();
+      enabled.checked = s.enabled; bedtime.value = WindDown.clock(s.bedtime); wake.value = WindDown.clock(s.wake);
+      lead.value = String(s.leadMinutes);
+      if (lead.value !== String(s.leadMinutes)) { lead.add(new Option(`${s.leadMinutes} minutes before`, String(s.leadMinutes))); lead.value = String(s.leadMinutes); }
+      const start = WindDown.clock((s.bedtime - s.leadMinutes + 1440) % 1440);
+      summary.textContent = note || (status.goal ? `On now · calm posts ${status.phase === 'night' ? 'only' : 'first'} on Home. Held posts go to Later.`
+        : status.skipped ? 'Showing everything tonight.'
+        : !s.enabled ? 'Off. Turn it on to follow these times every day.'
+        : s.leadMinutes ? `Calm posts first from ${start}, calm posts only from ${WindDown.clock(s.bedtime)} until ${WindDown.clock(s.wake)}.`
+        : `Calm posts only from ${WindDown.clock(s.bedtime)} until ${WindDown.clock(s.wake)}.`);
+      now.dataset.action = status.goal ? 'stop' : status.skipped ? 'clear' : 'start';
+      now.textContent = status.goal ? (status.scheduled ? 'Show everything tonight' : 'End wind-down') : status.skipped ? 'Resume wind-down' : 'Wind down now';
+    };
+    const save = async () => {
+      // A window that cannot work is not saved, and the controls go back to what is stored.
+      try { await mode.schedule(form()); render(); }
+      catch { render('Not saved: choose a bedtime and a wake time that leave some ordinary day between them.'); }
+    };
+    await mode.load();
+    render();
+    for (const control of [enabled, bedtime, lead, wake]) control.addEventListener('change', save);
+    now.addEventListener('click', async () => { try { await mode.act(now.dataset.action); render(); } catch { render('Not saved. Try again.'); } });
+  } catch (error) {
+    const section = document.getElementById('windDownSection');
+    if (section) section.hidden = true;
+  }
+
   // Save Twitter setting
   twitterToggle.addEventListener('change', async (e) => {
     await chrome.storage.sync.set({ xfp_twitter_enabled: e.target.checked });
