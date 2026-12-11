@@ -46,9 +46,11 @@ function setup({ local = {}, sync = {} } = {}) {
       onChanged: { addListener(fn) { watchers.push(fn); } }
     },
     runtime: {
-      getManifest: () => ({ version: '1.5.0' }),
+      getManifest: () => ({ version: '1.7.0' }),
       onMessage: { addListener(fn) { messages.push(fn); } },
       async sendMessage(message) {
+        if (message.type === 'XFP_SECRETARY' && message.action === 'list') return { schemaVersion: 1, revision: 1, config: {}, items: window.queueItems || [], now: Date.now() };
+        if (message.type === 'XFP_SECRETARY') { window.queued.push(structuredClone(message)); return window.queueFull ? { ok: true, saved: false, full: true } : { ok: true, saved: true, revision: window.queued.length }; }
         if (message.type !== 'XFP_SCORE_BATCH') throw Error('Unexpected scoring call');
         const scores = await Promise.all(message.texts.map(text => {
           if (!text.startsWith('fixture-delay')) return null;
@@ -67,6 +69,7 @@ function setup({ local = {}, sync = {} } = {}) {
     getStats: async () => ({ tweetCount: writes.length })
   };
   window.pendingScores = {};
+  window.queued = [];
 }
 
 async function fixture(browser, { host = 'x.com', route = '/home', posts = '', nav = profile('Mine'),
@@ -85,7 +88,7 @@ async function fixture(browser, { host = 'x.com', route = '/home', posts = '', n
   await page.goto(`https://${host}${route}`);
   await page.evaluate(setup, { local, sync });
   await page.addStyleTag({ content: read('styles.css') });
-  for (const file of ['mobile.js', 'providers.js', 'filter.js', 'page-context.js']) {
+  for (const file of ['mobile.js', 'providers.js', 'filter.js', 'page-context.js', 'wind-down-core.js', 'wind-down-mode.js']) {
     await page.addScriptTag({ content: read(file) });
   }
   await page.addScriptTag({ content: read('content.js') });
@@ -447,7 +450,7 @@ async function popupPreferences(browser) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(setup, { local: { popupSettingsExpanded: true } });
-  const files = new Set(['popup.html', 'popup.js', 'page-context.js', 'providers.js', 'secretary.js', 'secretary-ui.js']);
+  const files = new Set(['popup.html', 'popup.js', 'page-context.js', 'providers.js', 'secretary.js', 'secretary-ui.js', 'wind-down-core.js', 'wind-down-mode.js']);
   await page.route('**/*', request => {
     const url = new URL(request.request().url());
     const file = url.pathname.slice(1);
@@ -467,9 +470,99 @@ async function popupPreferences(browser) {
   });
   await page.evaluate(() => chrome.storage.sync.set({ xfp_context_search: 'normal' }));
   assert.equal(await search.inputValue(), 'normal');
+  // Wind-down: off by default; the schedule saves on change; start and stop take one click each.
+  const windDown = () => page.evaluate(async () => (await chrome.storage.sync.get('xfpWindDownV1')).xfpWindDownV1);
+  assert.equal(await page.locator('#windDownEnabled').isChecked(), false);
+  assert.equal(await page.locator('#windDownSummary').textContent(), 'Off. Turn it on to follow these times every day.');
+  await page.locator('#windDownBedtime').evaluate(node => { node.value = '22:30'; node.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForFunction(async () => (await chrome.storage.sync.get('xfpWindDownV1')).xfpWindDownV1?.bedtime === 1350);
+  assert.equal((await windDown()).enabled, false, 'changing a time does not turn it on');
+  // Set the value and fire one change event, as a person's edit does.
+  await page.locator('#windDownWake').evaluate(node => { node.value = '22:30'; node.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForFunction(() => document.querySelector('#windDownSummary').textContent.startsWith('Not saved'));
+  assert.equal((await windDown()).wake, 420, 'an impossible window is not saved');
+  assert.equal(await page.locator('#windDownWake').inputValue(), '07:00', 'and the control goes back to what is stored');
+  await page.locator('#windDownEnabled').check();
+  await page.waitForFunction(async () => (await chrome.storage.sync.get('xfpWindDownV1')).xfpWindDownV1?.enabled === true);
+  await page.locator('#windDownEnabled').uncheck();
+  await page.waitForFunction(async () => (await chrome.storage.sync.get('xfpWindDownV1')).xfpWindDownV1?.enabled === false);
+  await page.locator('#windDownNow').click();
+  await page.waitForFunction(() => document.querySelector('#windDownNow').textContent === 'End wind-down');
+  assert.ok((await windDown()).manualUntil > Date.now());
+  assert.match(await page.locator('#windDownSummary').textContent(), /^On now · calm posts only on Home\. Held posts go to Later\.$/);
+  await page.locator('#windDownNow').click();
+  await page.waitForFunction(() => document.querySelector('#windDownNow').textContent === 'Wind down now');
+  assert.equal((await windDown()).manualUntil, null);
+  // The summary is readable: at least 12px.
+  assert.ok(parseFloat(await page.locator('#windDownSummary').evaluate(node => getComputedStyle(node).fontSize)) >= 12);
   assert.deepEqual(errors, []);
   await context.close();
-  return 4;
+  return 13;
+}
+
+async function windDownHolds(browser) {
+  // A manual wind-down is the full calm rule at any hour, so this does not depend on the clock.
+  const on = { enabled: false, bedtime: 1380, leadMinutes: 60, wake: 420, calmAuthors: [], avoidAuthors: [], skipUntil: null, manualUntil: Date.now() + 3600000 };
+  const kind = 'Wonderful lunch with a kind friend today';
+  const { page, check, state, navigate, close } = await fixture(browser, {
+    sync: { xfpWindDownV1: on, vibeFilterSettings: { useAI: false, showScores: true, filterMode: 'label' } },
+    posts: post(71, 'slowrivers', { text: 'Rain on the lake at dusk, quietly.' }) + post(72, 'friend', { text: kind }) +
+      post(73, 'Mine', { text: kind }) + post(74, 'angry') + post(75, 'weather', { text: 'Rain of missiles on the city overnight, dozens dead. Wonderful.' })
+  });
+  const rowStarts = (id, text) => check(({ id, text }) => document.getElementById('p' + id).hidden &&
+    document.getElementById('p' + id).previousElementSibling?.textContent.startsWith(text), { id, text });
+  await state(71, 'visible');
+  await state(73, 'visible');   // own posts stay protected
+  await rowStarts(72, 'Saved for later');
+  await rowStarts(75, 'Saved for later');   // one calm word beside conflict words is not calm
+  await check(() => window.queued.length === 2 && window.queued.every(m => m.action === 'defer' && m.reason === 'Wind-down: saved for later' && m.dueAtUtc > Date.now()) &&
+    window.queued[0].url.endsWith('/friend/status/72'));
+  await state(74, 'stub');      // below the ordinary threshold: hidden as before, and not offered to Later
+  await check(() => [...document.querySelectorAll('.xfp-toast')].some(toast => toast.textContent.includes('Wind-down · calm posts only on Home')));
+  await check(() => sessionStorage.length === 0 && localStorage.length === 0);   // nothing is written where the site could read it
+  // Show reveals one held post, as for any hidden post.
+  await page.evaluate(() => document.getElementById('p72').previousElementSibling.querySelector('button').click());
+  await check(() => !document.getElementById('p72').hidden);
+  // Places the person went on purpose are left alone: nothing is held or saved there.
+  await page.evaluate(() => { window.queued.length = 0; });
+  for (const [url, id] of [['/search?q=lunch', 76], ['/notifications', 77], ['/friend', 78], ['/friend/status/79', 79], ['/explore', 83], ['/i/lists/123', 84], ['/i/communities/9', 85], ['/someone/lists', 86]]) {
+    await navigate(url, post(id, 'friend', { text: kind }));
+    await state(id, 'visible');
+  }
+  await check(() => window.queued.length === 0);
+  // Back on Home, with the queue at a bound: the post is held and the row says so.
+  await page.evaluate(() => { window.queueFull = true; });
+  await navigate('/home', post(80, 'friend', { text: kind }));
+  await rowStarts(80, 'Held for wind-down');
+  // "End wind-down" from the popup reaches the page through storage.
+  await page.evaluate(on => chrome.storage.sync.set({ xfpWindDownV1: { ...on, manualUntil: null } }), on);
+  await check(() => !document.getElementById('p80').hidden && !document.getElementById('p80').previousElementSibling?.matches('.xfp-stub'));
+  // Default Hide mode removes held posts from view and still offers them to Later.
+  const hide = await fixture(browser, { sync: { xfpWindDownV1: on }, posts: post(81, 'friend', { text: kind }) + post(82, 'slowrivers', { text: 'A poem about the moon' }) });
+  await hide.state(81, 'hidden');
+  await hide.state(82, 'visible');
+  await hide.check(() => window.queued.length === 1 && window.queued[0].url.endsWith('/friend/status/81'));
+  // With the main filter off, wind-down holds nothing and says nothing.
+  const off = await fixture(browser, { sync: { xfpWindDownV1: on, vibeFilterSettings: { enabled: false } }, posts: post(91, 'friend', { text: kind }) });
+  await off.check(() => !document.getElementById('p91').hidden && !document.querySelector('.xfp-toast') && window.queued.length === 0);
+  // A stored setting that cannot be read leaves the extension working with wind-down off.
+  const broken = await fixture(browser, { sync: { xfpWindDownV1: { bedtime: 'late' } }, posts: post(95, 'friend', { text: kind }) + post(96, 'angry') });
+  await broken.state(95, 'visible');
+  await broken.state(96, 'hidden');
+  // Later's own page controls collapse a post the person scheduled, but never an automatic save:
+  // otherwise Show, ending wind-down and other pages would all leave the post blank.
+  const later = await fixture(browser, { posts: post(97, 'friend', { text: kind }) + post(98, 'friend', { text: kind }) });
+  await later.page.evaluate(() => {
+    const entry = (id, extra) => ({ id: 'x:' + id, site: 'x', canonicalUrl: 'https://x.com/friend/status/' + id, schemaVersion: 1, revision: 1, title: 't',
+      capturedAt: Date.now(), dueAtUtc: Date.now() + 3600000, localDate: null, scheduleKind: 'instant', status: 'scheduled', ready: false, ...extra });
+    window.queueItems = [entry(97, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(98, {})];
+  });
+  await later.page.addStyleTag({ content: read('secretary.css') });
+  for (const file of ['secretary.js', 'secretary-ui.js']) await later.page.addScriptTag({ content: read(file) });
+  await later.check(() => document.getElementById('p98').classList.contains('xfp-secretary-deferred'));
+  await later.check(() => !document.getElementById('p97').classList.contains('xfp-secretary-deferred') &&
+    getComputedStyle(document.querySelector('#p97 [data-testid="tweetText"]')).display !== 'none');
+  return await close() + await hide.close() + await off.close() + await broken.close() + await later.close();
 }
 
 (async () => {
@@ -479,7 +572,7 @@ async function popupPreferences(browser) {
   try {
     const checks = await browsingAndParticipation(browser) + await overridesAndLateScores(browser) +
       await identityFallbacks(browser) + await popupPreferences(browser) +
-      await refinementHandoff(browser) + await isolatedStubRemoval(browser);
+      await refinementHandoff(browser) + await isolatedStubRemoval(browser) + await windDownHolds(browser);
     console.log(`PASS: ${checks} sandboxed Chrome fixture checks, plus keyboard, settings and zero page errors`);
   } finally {
     await browser.close();

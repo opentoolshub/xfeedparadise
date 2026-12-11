@@ -24,6 +24,43 @@
   Object.assign(VibeFilter.settings, await XFPContext.loadPreferences());
   await VibeFilter.loadProviderConfig();
 
+  // Wind-down: a schedule the person sets, applied to the Home timeline. Held
+  // posts are offered to the Later queue. If anything here fails, wind-down is
+  // simply off and the rest of the extension carries on.
+  let windDown = null;
+  try {
+    windDown = XFPWindDown.createMode(chrome.storage, message => chrome.runtime.sendMessage(message));
+    await windDown.load();
+  } catch (error) {
+    windDown = null;
+  }
+  // Home is the timeline at /home (or /). Lists, communities, Explore, search, notifications,
+  // profiles and threads are places the person went on purpose, and are left alone.
+  const onHome = () => location.pathname === '/home' || location.pathname === '/';
+  let windDownTold = null;
+  function announceWindDown() {
+    const status = windDown?.status();
+    if (!status?.goal || !VibeFilter.settings.enabled || !onHome()) { if (!status?.goal) windDownTold = null; return; }
+    // Once per page and phase, so it never nags. Kept in memory: page storage is shared with the site.
+    const key = status.source + ':' + status.phase;
+    if (windDownTold === key) return;
+    windDownTold = key;
+    showToast(`Wind-down · calm posts ${status.phase === 'night' ? 'only' : 'first'} on Home`, 'info', 6000);
+  }
+  // Started after the page state below exists (see the end of this script).
+  function watchWindDown() {
+    if (!windDown) return;
+    let phase = windDown.status().phase;
+    const refresh = () => { phase = windDown.status().phase; announceWindDown(); reprocessVisibleTweets(); };
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'sync' || !changes[XFPWindDown.KEY]) return;
+      windDown.accept(changes[XFPWindDown.KEY].newValue);
+      refresh();
+    });
+    setInterval(() => { if (windDown.status().phase !== phase) refresh(); }, 30000);
+    announceWindDown();
+  }
+
   // AI scoring state - the configured provider(s) score via the background worker
   let aiProviderReady = VibeFilter.provider.configured;
 
@@ -278,7 +315,8 @@
     }
     const collapsed = presentation === 'stub';
     const description = collapsed
-      ? ['Hidden by XFeed Paradise', vibeLabel.label, card.tweet.authorId === 'unknown' ? '' : `@${card.tweet.authorId}`,
+      ? [card.heldForWindDown ? (windDown.savedLabel(card.tweet.id) || 'Held for wind-down') : 'Hidden by XFeed Paradise',
+          card.heldForWindDown ? '' : vibeLabel.label, card.tweet.authorId === 'unknown' ? '' : `@${card.tweet.authorId}`,
           card.identity.time && relativeTime(card.tweet.timestamp)].filter(Boolean).join(' · ')
       : presentation === 'revealed' ? 'Shown by you' : 'Below threshold';
     card.row.dataset.theme = pageTheme;
@@ -333,7 +371,11 @@
   function applyFilter(article, card, protectedThreadPost, policy) {
     const settings = VibeFilter.settings;
     const vibeLabel = VibeFilter.getVibeLabel(card.score);
-    const below = !VibeFilter.shouldShow(card.score);
+    // Wind-down holds a post on the Home timeline the same way the threshold does,
+    // so every existing protection (own posts, Show, Show all) still applies.
+    const held = !!windDown && settings.enabled && onHome() && windDown.holds(card.tweet);
+    const below = !VibeFilter.shouldShow(card.score) || held;
+    card.heldForWindDown = held && VibeFilter.shouldShow(card.score);
     let presentation = 'visible';
     if (settings.enabled && below && policy !== 'off' && !pageRevealAll &&
         !protectedThreadPost && !(settings.alwaysShowOwnPosts && card.tweet.isOwn)) {
@@ -369,7 +411,19 @@
       card.row?.remove();
     }
 
-    if (['stub', 'dim', 'hidden'].includes(presentation)) recordFiltered(card, vibeLabel);
+    if (['stub', 'dim', 'hidden'].includes(presentation)) recordFiltered(card, card.heldForWindDown ? { ...vibeLabel, label: '🌙 Wind-down' } : vibeLabel);
+    // A post that would otherwise be shown is deferred, not dropped: it is offered
+    // to the Later queue, which bounds automatic saves (see secretary.js).
+    // Wait for the final score: a post the model then rates below the threshold was never going to be shown.
+    const scoreSettled = card.scoreSource === 'ai' || !settings.useAI || !VibeFilter.hasAI();
+    if (card.heldForWindDown && scoreSettled && ['stub', 'dim', 'hidden'].includes(presentation) && !card.deferRequested && card.tweet.authorId !== 'unknown') {
+      card.deferRequested = true;
+      windDown.defer({ id: card.tweet.id, url: card.tweet.url, text: card.tweet.text }).then(label => {
+        if (label && cards.get(article) === card && card.presentation === 'stub' && card.heldForWindDown) {
+          renderStub(article, card, VibeFilter.getVibeLabel(card.score), 'stub');
+        }
+      });
+    }
     applyScoreBadge(article, card, vibeLabel);
   }
 
@@ -1368,6 +1422,7 @@
 
   syncPage(true);
   observeTweets();
+  watchWindDown();
 
   // Log stats periodically
   setInterval(async () => {
