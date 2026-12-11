@@ -199,6 +199,21 @@ test('clearing what wind-down saved takes one request and leaves the person’s 
   assert.equal(await night.tab().defer(post(4999)), null);
   night.clock.now += 24 * 3600000;
   assert.equal(await night.tab().defer(post(4999)), 'Saved for the morning', 'the next night has its own allowance');
+  // Clearing last night's saves in the morning, or removing them one by one, leaves tonight's allowance whole.
+  for (const clearAt of [at(8), at(12, 30)]) {
+    const morning = fixture(at(22)); await morning.mode.load();
+    for (let n = 0; n < S.AUTO.perNight; n++) await morning.tab().defer(post(6000 + n));
+    morning.clock.now = clearAt + 86400000;
+    await morning.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) });
+    morning.clock.now = at(22) + 86400000;
+    assert.equal(await morning.tab().defer(post(6999)), 'Saved for the morning', 'cleared at ' + new Date(clearAt).getHours());
+  }
+  const single = fixture(at(22)); await single.mode.load();
+  for (let n = 0; n < S.AUTO.perNight; n++) await single.tab().defer(post(6500 + n));
+  single.clock.now = at(9) + 86400000;
+  for (let n = 0; n < S.AUTO.perNight; n++) await single.secretary({ action: 'remove', operationId: 'operation-own-' + (++operation), url: post(6500 + n).url, expectedRevision: 1 });
+  single.clock.now = at(22, 30) + 86400000;
+  assert.equal(await single.tab().defer(post(6998)), 'Saved for the morning');
   // A page drops its "Saved" label when the queue no longer holds the post.
   const page = fixture(at(23, 30)); await page.mode.load();
   await page.mode.defer(loud); await page.mode.defer(post(310));
@@ -206,6 +221,10 @@ test('clearing what wind-down saved takes one request and leaves the person’s 
   await page.secretary({ action: 'remove', operationId: 'operation-own-' + (++operation), url: loud.url, expectedRevision: 1 });
   assert.equal(page.mode.reconcile(page.local[S.KEY]), true);
   assert.deepEqual([page.mode.savedLabel('101'), page.mode.savedLabel('310')], [null, 'Saved for the morning']);
+  // Rescheduled by the person: still in Later, so the label stays.
+  await page.secretary({ action: 'snooze', operationId: 'operation-own-' + (++operation), url: post(310).url, expectedRevision: 1, scheduleKind: 'instant', dueAtUtc: at(23, 50) });
+  assert.equal(page.mode.reconcile(page.local[S.KEY]), false);
+  assert.equal(page.mode.savedLabel('310'), 'Saved for the morning');
   assert.equal(page.mode.reconcile(undefined), true);
   assert.equal(page.mode.savedLabel('310'), null);
   // With nothing to clear it changes nothing.

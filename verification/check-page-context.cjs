@@ -456,7 +456,9 @@ async function popupPreferences(browser) {
   await page.addInitScript(() => {
     const entry = (id, extra) => ({ id: 'x:' + id, site: 'x', canonicalUrl: 'https://x.com/friend/status/' + id, schemaVersion: 1, revision: 1, title: 'Post ' + id,
       capturedAt: Date.now() - 7200000, dueAtUtc: Date.now() - 3600000, localDate: null, scheduleKind: 'instant', status: 'scheduled', ready: true, importance: false, ...extra });
-    window.queueItems = [entry(11, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(12, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(13, {})];
+    window.queueItems = [entry(11, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(12, { auto: 'wind-down', reason: 'Wind-down: saved for the morning' }), entry(13, {}),
+      // Saved by wind-down and not due for a few seconds yet; Later's quiet hours would keep it from being "ready" anyway.
+      entry(14, { auto: 'wind-down', reason: 'Wind-down: saved for the morning', dueAtUtc: Date.now() + 5000, ready: false })];
   });
   const files = new Set(['popup.html', 'popup.js', 'page-context.js', 'providers.js', 'secretary.js', 'secretary-ui.js', 'wind-down-core.js', 'wind-down-mode.js']);
   await page.route('**/*', request => {
@@ -489,8 +491,12 @@ async function popupPreferences(browser) {
   const shown = await later();
   assert.equal(shown.cue, '1 ready · 2 saved for the morning · Later');
   assert.deepEqual(shown.ready, ['Post 13']);
-  assert.ok(shown.groups.includes('Ready (1)') && shown.groups.includes('Saved for the morning (2)'), shown.groups.join(', '));
-  assert.match(shown.summary, /1 ready · 0 scheduled · 0 saved · 2 saved for the morning$/);
+  assert.ok(shown.groups.includes('Ready (1)') && shown.groups.includes('Saved for the morning (3)'), shown.groups.join(', '));
+  assert.match(shown.summary, /1 ready · 0 scheduled · 0 saved · 3 saved for the morning$/);
+  // The third comes due while the popup is open: the cue follows at the next refresh, with nothing else changed.
+  await page.waitForTimeout(5200);
+  await page.evaluate(() => chrome.storage.local.set({ xfpSecretaryV1: { touched: Date.now() } }));
+  await page.waitForFunction(() => document.querySelector('[data-xfp-secretary="owned"]').shadowRoot.querySelector('#cue').textContent === '1 ready · 3 saved for the morning · Later');
   await page.evaluate(() => [...document.querySelector('[data-xfp-secretary="owned"]').shadowRoot.querySelectorAll('button')].find(node => node.textContent === 'Clear saved for the morning').click());
   await page.waitForFunction(() => window.queued.some(message => message.action === 'clear-auto'));
   assert.equal(await page.evaluate(() => window.queued.filter(message => message.action === 'clear-auto').length), 1);
@@ -521,7 +527,7 @@ async function popupPreferences(browser) {
   assert.ok(parseFloat(await page.locator('#windDownSummary').evaluate(node => getComputedStyle(node).fontSize)) >= 12);
   assert.deepEqual(errors, []);
   await context.close();
-  return 18;
+  return 19;
 }
 
 async function windDownHolds(browser) {

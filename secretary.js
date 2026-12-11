@@ -111,9 +111,10 @@
         if (old) return { ok: true, saved: old.auto === AUTO.kind && old.status === 'scheduled', existing: old.status };
         const live = Object.values(state.items).filter(i => i.status !== 'removed');
         const autos = live.filter(i => i.auto === AUTO.kind && i.status === 'scheduled');
-        // Tonight's count includes automatic saves already removed or cleared tonight, so clearing does not reopen it.
+        // Tonight's count goes by when a post was saved, and includes ones since removed or cleared: clearing
+        // tonight's saves does not reopen tonight, and clearing last night's in the morning does not close tonight.
         const tonight = Object.values(state.items).filter(i => i.auto === AUTO.kind &&
-          ((i.status === 'scheduled' && now - i.capturedAt < 18 * 3600000) || (i.status === 'removed' && now - i.removedAt < 18 * 3600000))).length;
+          ['scheduled', 'removed'].includes(i.status) && now - i.capturedAt < 18 * 3600000).length;
         if (tonight >= AUTO.perNight || autos.length >= AUTO.outstanding ||
             live.length >= AUTO.limit - AUTO.reserve) return { ok: true, saved: false, full: true };
         const due = Number(message.dueAtUtc);
@@ -127,7 +128,7 @@
         // One-click dismissal of what wind-down saved. Only automatic saves still waiting are
         // cleared; anything the person rescheduled, kept or finished is theirs and stays.
         for (const [id, item] of Object.entries(state.items)) {
-          if (item.auto === AUTO.kind && item.status === 'scheduled') { state.items[id] = { id, status: 'removed', revision: item.revision + 1, auto: AUTO.kind, removedAt: now }; cleared++; }
+          if (item.auto === AUTO.kind && item.status === 'scheduled') { state.items[id] = { id, status: 'removed', revision: item.revision + 1, auto: AUTO.kind, capturedAt: item.capturedAt, removedAt: now }; cleared++; }
         }
       }
       else {
@@ -148,7 +149,7 @@
             urgentReason, urgentUntil };
         } else if (['done', 'saved', 'remove'].includes(message.action) && old && old.status !== 'removed') {
           // A removed automatic save keeps a short-lived marker, so the same post is not saved again the next minute.
-          if (message.action === 'remove' && old.auto === AUTO.kind) state.items[source.id] = { id: source.id, status: 'removed', revision: old.revision + 1, auto: AUTO.kind, removedAt: now };
+          if (message.action === 'remove' && old.auto === AUTO.kind) state.items[source.id] = { id: source.id, status: 'removed', revision: old.revision + 1, auto: AUTO.kind, capturedAt: old.capturedAt, removedAt: now };
           else state.items[source.id] = message.action === 'remove' ? { id: source.id, status: 'removed', revision: old.revision + 1 } :
             { ...old, status: message.action, doneAt: message.action === 'done' ? now : null, revision: old.revision + 1 };
         } else throw Error('Unknown queue operation');

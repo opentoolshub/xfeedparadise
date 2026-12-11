@@ -45,13 +45,14 @@
         return !W.allows(rate({ text: post && post.text, author }).verdict, current.phase);
       },
       savedLabel: id => saved.get(id) || null,
-      // The queue changed (a removal, a clear, another tab): drop labels for posts no longer waiting in it.
+      // The queue changed (a removal, a clear, another tab): drop labels for posts Later no longer holds.
+      // A post the person rescheduled, kept or finished is still in Later, so its label stays.
       // Returns true when a label was dropped.
       reconcile(queue) {
         let changed = false;
         for (const id of [...saved.keys()]) {
           const item = queue && queue.items && queue.items['x:' + id];
-          if (!(item && item.auto && item.status === 'scheduled')) { saved.delete(id); changed = true; }
+          if (!(item && item.status !== 'removed')) { saved.delete(id); changed = true; }
         }
         return changed;
       },

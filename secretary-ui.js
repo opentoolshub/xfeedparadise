@@ -96,7 +96,9 @@
   }
   function render() {
     if (!snapshot || !list) return;
-    const signature = JSON.stringify([snapshot.config, snapshot.items]);
+    // Includes how many of wind-down's saves are due, so the cue changes when they come due in an open tab.
+    const dueNow = snapshot.items.filter(i => waiting(i) && i.dueAtUtc <= snapshot.now).length;
+    const signature = JSON.stringify([snapshot.config, snapshot.items, dueNow]);
     if (signature === renderedSignature) return;
     renderedSignature = signature;
     const focusKey = root.activeElement?.dataset.focusKey;
@@ -107,13 +109,12 @@
     const scheduled = snapshot.items.filter(i => i.status === 'scheduled' && !i.ready && !waiting(i)).sort((a, b) => a.dueAtUtc - b.dueAtUtc);
     const saved = snapshot.items.filter(i => i.status === 'saved');
     // Wind-down's saves get their own words on the cue once they are due, so the morning has a signal without them counting as ready.
-    const due = morning.filter(i => i.dueAtUtc <= snapshot.now).length;
-    cue.textContent = ready.length + ' ready' + (due ? ' · ' + due + ' saved for the morning' : '') + ' · Later';
+    cue.textContent = ready.length + ' ready' + (dueNow ? ' · ' + dueNow + ' saved for the morning' : '') + ' · Later';
     el('p', 'Review digest · ' + ready.length + ' ready · ' + scheduled.length + ' scheduled · ' + saved.length + ' saved' + (morning.length ? ' · ' + morning.length + ' saved for the morning' : ''), list);
     el('p', 'Discovery only. Source messages and notifications are never scheduled here. Browser closed? Review at next open; no push alerts.', list);
     for (const [title, items] of [['Ready', ready], ['Scheduled', scheduled], ...(morning.length ? [['Saved for the morning', morning]] : []), ['Saved', saved], ['Done', snapshot.items.filter(i => i.status === 'done')]]) {
       const group = el('section', '', list); el('h3', title + ' (' + items.length + ')', group);
-      if (items === morning) button('Clear saved for the morning', group, async () => { const done = await api('clear-auto'); await refresh(); tell('Cleared ' + done.cleared + ' saved for the morning.'); }).dataset.focusKey = 'clear-auto';
+      if (items === morning) button('Clear saved for the morning', group, async () => { const done = await api('clear-auto'); await refresh(); tell('Cleared ' + (done.cleared ?? 0) + ' saved for the morning.'); }).dataset.focusKey = 'clear-auto';
       let count = 0;
       function row(item) {
         const row = el('div', '', group, { class: 'item' });
