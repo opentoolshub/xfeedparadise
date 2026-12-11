@@ -183,7 +183,8 @@ test('clearing what wind-down saved takes one request and leaves the person’s 
   await f.secretary({ action: 'snooze', operationId: 'operation-own-' + (++operation), url: post(301).url, expectedRevision: 1, scheduleKind: 'instant', dueAtUtc: at(23, 50) });
   await f.secretary({ action: 'saved', operationId: 'operation-own-' + (++operation), url: post(302).url, expectedRevision: 1 });
   await f.secretary({ action: 'done', operationId: 'operation-own-' + (++operation), url: post(303).url, expectedRevision: 1 });
-  await f.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) });
+  const done = await f.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) });
+  assert.equal(done.cleared, 2, 'the answer says how many were cleared');
   const state = Object.fromEntries((await f.items()).map(item => [item.id, item.status]));
   assert.deepEqual(state, { 'x:102': 'scheduled', 'x:301': 'scheduled', 'x:302': 'saved', 'x:303': 'done', 'x:304': 'removed', 'x:305': 'removed' });
   assert.equal((await f.items()).find(item => item.id === 'x:102').title, 'mine');
@@ -191,6 +192,22 @@ test('clearing what wind-down saved takes one request and leaves the person’s 
   assert.equal(await f.tab().defer(post(304)), null);
   f.clock.now += 8 * 86400000;
   assert.deepEqual((await f.items()).map(item => item.id).sort(), ['x:102', 'x:301', 'x:302', 'x:303']);
+  // Clearing does not reopen the night's allowance: 20 saved, cleared, and the next post that night is held.
+  const night = fixture(at(23, 30)); await night.mode.load();
+  for (let n = 0; n < S.AUTO.perNight; n++) await night.tab().defer(post(4000 + n));
+  assert.equal((await night.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) })).cleared, S.AUTO.perNight);
+  assert.equal(await night.tab().defer(post(4999)), null);
+  night.clock.now += 24 * 3600000;
+  assert.equal(await night.tab().defer(post(4999)), 'Saved for the morning', 'the next night has its own allowance');
+  // A page drops its "Saved" label when the queue no longer holds the post.
+  const page = fixture(at(23, 30)); await page.mode.load();
+  await page.mode.defer(loud); await page.mode.defer(post(310));
+  assert.equal(page.mode.reconcile(page.local[S.KEY]), false);
+  await page.secretary({ action: 'remove', operationId: 'operation-own-' + (++operation), url: loud.url, expectedRevision: 1 });
+  assert.equal(page.mode.reconcile(page.local[S.KEY]), true);
+  assert.deepEqual([page.mode.savedLabel('101'), page.mode.savedLabel('310')], [null, 'Saved for the morning']);
+  assert.equal(page.mode.reconcile(undefined), true);
+  assert.equal(page.mode.savedLabel('310'), null);
   // With nothing to clear it changes nothing.
   const before = JSON.stringify(f.local[S.KEY].items);
   await f.secretary({ action: 'clear-auto', operationId: 'operation-own-' + (++operation) });

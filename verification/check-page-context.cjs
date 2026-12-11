@@ -487,7 +487,7 @@ async function popupPreferences(browser) {
   });
   await page.waitForFunction(() => document.querySelector('[data-xfp-secretary="owned"]')?.shadowRoot.querySelector('#cue')?.textContent.includes('ready'));
   const shown = await later();
-  assert.equal(shown.cue, '1 ready · Later');
+  assert.equal(shown.cue, '1 ready · 2 saved for the morning · Later');
   assert.deepEqual(shown.ready, ['Post 13']);
   assert.ok(shown.groups.includes('Ready (1)') && shown.groups.includes('Saved for the morning (2)'), shown.groups.join(', '));
   assert.match(shown.summary, /1 ready · 0 scheduled · 0 saved · 2 saved for the morning$/);
@@ -544,6 +544,10 @@ async function windDownHolds(browser) {
   await state(74, 'stub');      // below the ordinary threshold: hidden as before, and not offered to Later
   await check(() => [...document.querySelectorAll('.xfp-toast')].some(toast => toast.textContent.includes('Wind-down · calm posts only on Home')));
   await check(() => sessionStorage.length === 0 && localStorage.length === 0);   // nothing is written where the site could read it
+  // Later no longer holds post 75 (removed or cleared there): its row stops claiming a save.
+  await page.evaluate(() => chrome.storage.local.set({ xfpSecretaryV1: { schemaVersion: 1, items: { 'x:72': { id: 'x:72', status: 'scheduled', auto: 'wind-down' } } } }));
+  await rowStarts(75, 'Held for wind-down');
+  await rowStarts(72, 'Saved for later');
   // Show reveals one held post, as for any hidden post.
   await page.evaluate(() => document.getElementById('p72').previousElementSibling.querySelector('button').click());
   await check(() => !document.getElementById('p72').hidden);

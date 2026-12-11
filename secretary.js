@@ -102,6 +102,7 @@
       }
       if (typeof message.operationId !== 'string' || !/^[\w-]{8,100}$/.test(message.operationId)) throw Error('Operation ID required');
       if (state.operations.includes(message.operationId)) return { ok: true, duplicate: true };
+      let cleared = 0;
       if (message.action === 'defer') {
         // A post held by wind-down. Never touches an entry the person already has (in any
         // state, including one they removed), and is refused quietly once a bound is reached.
@@ -110,7 +111,10 @@
         if (old) return { ok: true, saved: old.auto === AUTO.kind && old.status === 'scheduled', existing: old.status };
         const live = Object.values(state.items).filter(i => i.status !== 'removed');
         const autos = live.filter(i => i.auto === AUTO.kind && i.status === 'scheduled');
-        if (autos.filter(i => now - i.capturedAt < 18 * 3600000).length >= AUTO.perNight || autos.length >= AUTO.outstanding ||
+        // Tonight's count includes automatic saves already removed or cleared tonight, so clearing does not reopen it.
+        const tonight = Object.values(state.items).filter(i => i.auto === AUTO.kind &&
+          ((i.status === 'scheduled' && now - i.capturedAt < 18 * 3600000) || (i.status === 'removed' && now - i.removedAt < 18 * 3600000))).length;
+        if (tonight >= AUTO.perNight || autos.length >= AUTO.outstanding ||
             live.length >= AUTO.limit - AUTO.reserve) return { ok: true, saved: false, full: true };
         const due = Number(message.dueAtUtc);
         if (!Number.isFinite(due) || due < now - 60000 || due > now + 86400000) throw Error('Choose a valid future time');
@@ -123,7 +127,7 @@
         // One-click dismissal of what wind-down saved. Only automatic saves still waiting are
         // cleared; anything the person rescheduled, kept or finished is theirs and stays.
         for (const [id, item] of Object.entries(state.items)) {
-          if (item.auto === AUTO.kind && item.status === 'scheduled') state.items[id] = { id, status: 'removed', revision: item.revision + 1, auto: AUTO.kind, removedAt: now };
+          if (item.auto === AUTO.kind && item.status === 'scheduled') { state.items[id] = { id, status: 'removed', revision: item.revision + 1, auto: AUTO.kind, removedAt: now }; cleared++; }
         }
       }
       else {
@@ -154,7 +158,7 @@
       state.revision++;
       if (new TextEncoder().encode(JSON.stringify(state)).length > 2 * 1024 * 1024) throw Error('Queue storage limit reached');
       await storage.set({ [KEY]: state }); // Acknowledge only after durable success.
-      return { ok: true, revision: state.revision, ...(message.action === 'defer' ? { saved: true } : {}) };
+      return { ok: true, revision: state.revision, ...(message.action === 'defer' ? { saved: true } : {}), ...(message.action === 'clear-auto' ? { cleared } : {}) };
     }
     return message => {
       const result = tail.then(() => execute(message));

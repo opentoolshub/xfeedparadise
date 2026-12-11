@@ -63,6 +63,11 @@
     let phase = windDown.status().phase;
     const refresh = () => { phase = windDown.status().phase; announceWindDown(); reprocessVisibleTweets(); };
     chrome.storage.onChanged.addListener((changes, area) => {
+      // Later changed: a row must not go on saying "Saved for the morning" for a post that was removed or cleared.
+      if (area === 'local' && changes[XFPWindDown.QUEUE_KEY]) {
+        if (windDown.reconcile(changes[XFPWindDown.QUEUE_KEY].newValue)) reprocessVisibleTweets();
+        return;
+      }
       if (area !== 'sync' || !changes[XFPWindDown.KEY]) return;
       windDown.accept(changes[XFPWindDown.KEY].newValue);
       refresh();

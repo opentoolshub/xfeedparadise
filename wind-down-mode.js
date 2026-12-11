@@ -5,6 +5,7 @@
   'use strict';
   const W = root.WindDown || (typeof require === 'function' ? require('./wind-down-core.js') : null);
   const KEY = 'xfpWindDownV1'; // chrome.storage.sync: the setting
+  const QUEUE_KEY = 'xfpSecretaryV1'; // chrome.storage.local: the Later queue (read here only to keep row labels true)
 
   function read(stored) {
     // A stored value that no longer validates reads as off; it is never guessed at.
@@ -44,6 +45,16 @@
         return !W.allows(rate({ text: post && post.text, author }).verdict, current.phase);
       },
       savedLabel: id => saved.get(id) || null,
+      // The queue changed (a removal, a clear, another tab): drop labels for posts no longer waiting in it.
+      // Returns true when a label was dropped.
+      reconcile(queue) {
+        let changed = false;
+        for (const id of [...saved.keys()]) {
+          const item = queue && queue.items && queue.items['x:' + id];
+          if (!(item && item.auto && item.status === 'scheduled')) { saved.delete(id); changed = true; }
+        }
+        return changed;
+      },
       // The schedule: enabled, bedtime, leadMinutes, wake, and the author lists.
       schedule(patch) {
         for (const key of Object.keys(patch)) if (!['enabled', 'bedtime', 'leadMinutes', 'wake', 'calmAuthors', 'avoidAuthors'].includes(key)) throw new Error('Invalid wind-down setting');
@@ -71,7 +82,7 @@
     };
   }
 
-  const api = { KEY, read, status, savedLabel, createMode };
+  const api = { KEY, QUEUE_KEY, read, status, savedLabel, createMode };
   root.XFPWindDown = api;
   if (typeof module === 'object' && module && module.exports) module.exports = api;
 })(globalThis);

@@ -37,7 +37,9 @@
   }
   function current(item) { return snapshot?.items.find(i => i.id === item.id); }
   // An automatic save (a post wind-down held) that the person has not yet acted on.
-  const waiting = item => !!item.auto && item.status === 'scheduled';
+  const waiting = item => item.auto === XFPSecretary.AUTO.kind && item.status === 'scheduled';
+  // The person's own entries that are ready now. The cue, the Ready list and the review above the feed all use this.
+  const readyOwn = () => snapshot.items.filter(i => i.ready && !waiting(i)).sort((a, b) => Number(b.importance) - Number(a.importance) || a.dueAtUtc - b.dueAtUtc);
   async function change(action, item, extra = {}) {
     await api(action, { url: item.canonicalUrl, expectedRevision: item.revision || 0, ...extra });
     await refresh();
@@ -101,15 +103,17 @@
     list.replaceChildren();
     // Posts wind-down saved are kept apart: they never count as "ready", and have their own group with one-click clearing.
     const morning = snapshot.items.filter(waiting).sort((a, b) => a.dueAtUtc - b.dueAtUtc);
-    const ready = snapshot.items.filter(i => i.ready && !waiting(i)).sort((a, b) => Number(b.importance) - Number(a.importance) || a.dueAtUtc - b.dueAtUtc);
+    const ready = readyOwn();
     const scheduled = snapshot.items.filter(i => i.status === 'scheduled' && !i.ready && !waiting(i)).sort((a, b) => a.dueAtUtc - b.dueAtUtc);
     const saved = snapshot.items.filter(i => i.status === 'saved');
-    cue.textContent = ready.length + ' ready · Later';
+    // Wind-down's saves get their own words on the cue once they are due, so the morning has a signal without them counting as ready.
+    const due = morning.filter(i => i.dueAtUtc <= snapshot.now).length;
+    cue.textContent = ready.length + ' ready' + (due ? ' · ' + due + ' saved for the morning' : '') + ' · Later';
     el('p', 'Review digest · ' + ready.length + ' ready · ' + scheduled.length + ' scheduled · ' + saved.length + ' saved' + (morning.length ? ' · ' + morning.length + ' saved for the morning' : ''), list);
     el('p', 'Discovery only. Source messages and notifications are never scheduled here. Browser closed? Review at next open; no push alerts.', list);
     for (const [title, items] of [['Ready', ready], ['Scheduled', scheduled], ...(morning.length ? [['Saved for the morning', morning]] : []), ['Saved', saved], ['Done', snapshot.items.filter(i => i.status === 'done')]]) {
       const group = el('section', '', list); el('h3', title + ' (' + items.length + ')', group);
-      if (items === morning) button('Clear saved for the morning', group, async () => { await api('clear-auto'); await refresh(); tell('Cleared ' + items.length + ' saved for the morning.'); }).dataset.focusKey = 'clear-auto';
+      if (items === morning) button('Clear saved for the morning', group, async () => { const done = await api('clear-auto'); await refresh(); tell('Cleared ' + done.cleared + ' saved for the morning.'); }).dataset.focusKey = 'clear-auto';
       let count = 0;
       function row(item) {
         const row = el('div', '', group, { class: 'item' });
@@ -237,7 +241,7 @@
     node.querySelectorAll('article').forEach(attach);
   }
   function readySignature() {
-    return snapshot.items.filter(i => i.ready && !waiting(i)).map(i => i.id + ':' + i.revision).sort().join('|');
+    return readyOwn().map(i => i.id + ':' + i.revision).sort().join('|');
   }
   function injectDigest() {
     if (protectedRoute()) return;
@@ -246,7 +250,7 @@
     document.querySelector('[data-xfp-secretary="digest"]')?.remove();
     const shelf = document.createElement('section'); shelf.setAttribute('data-xfp-secretary', 'digest'); shelf.className = 'xfps-digest';
     el('h2', 'Your Later review', shelf);
-    const ready = snapshot.items.filter(i => i.ready && !waiting(i)).sort((a,b) => Number(b.importance)-Number(a.importance) || a.dueAtUtc-b.dueAtUtc);
+    const ready = readyOwn();
     if (!ready.length) { tell('No items ready in this window.'); return; }
     shelf.dataset.readySignature = readySignature();
     ready.slice(0,3).forEach(item => { el('a', (item.importance ? 'Important · ' : '') + (item.title || item.canonicalUrl), shelf, { href: item.canonicalUrl, target: '_blank', rel: 'noopener noreferrer' }); });
