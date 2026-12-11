@@ -154,6 +154,26 @@ test('automatic saves are bounded in the queue itself and never crowd out the pe
   await own(full, 'save', post(9999), { scheduleKind: 'instant', dueAtUtc: at(23, 45) });
 });
 
+test('expiry and rescheduling never cost the person an entry of their own', async () => {
+  const f = fixture(at(23, 30));
+  await f.mode.load();
+  // The person's own save, long overdue, is never expired by the automatic-save rule.
+  await own(f, 'save', plain, { title: 'mine', scheduleKind: 'instant', dueAtUtc: at(23, 45) });
+  // An automatic save the person reschedules becomes theirs and is kept.
+  await f.mode.defer(loud);
+  await f.secretary({ action: 'snooze', operationId: 'operation-own-' + (++operation), url: loud.url, expectedRevision: 1, scheduleKind: 'instant', dueAtUtc: at(23, 50) });
+  // An untouched automatic save, for contrast.
+  await f.mode.defer(post(300));
+  f.clock.now = at(23, 30) + 60 * 86400000;
+  const left = await f.items();
+  assert.deepEqual(left.map(item => [item.id, item.status, item.auto]).sort(), [['x:101', 'scheduled', undefined], ['x:102', 'scheduled', undefined]]);
+  assert.equal(left.find(item => item.id === 'x:102').title, 'mine');
+  // Malformed automatic entries are kept, not guessed at.
+  f.local[S.KEY].items['x:900'] = { id: 'x:900', status: 'removed', revision: 2, auto: 'wind-down' };
+  f.local[S.KEY].items['x:901'] = { id: 'x:901', status: 'scheduled', revision: 1, auto: 'wind-down', dueAtUtc: 'soon' };
+  assert.equal((await f.items()).length, 4);
+});
+
 test('nothing is saved outside wind-down, for a refused link, or when the worker cannot be reached', async () => {
   const f = fixture(at(12));
   await f.mode.load();
