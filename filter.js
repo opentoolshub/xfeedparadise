@@ -81,8 +81,8 @@ const XFPBlockedSources = {
 
   // Hostnames named in hrefs or visible text (X shows link cards as "From nytimes.com"
   // and wraps hrefs in t.co, so the visible text matters as much as the href).
-  // Tokens are split on whitespace only, because ( ) , ; and the like are valid
-  // inside URLs. Each token then names at most one host: a URL ("scheme://")
+  // This reads display text. Real hrefs go through hrefHost instead. Tokens are
+  // split on whitespace only, because any other character can sit inside a URL. Each token then names at most one host: a URL ("scheme://")
   // only by its authority (after any "user@", before any path, query or fragment),
   // a bare "domain/path" only by the part before the path. Domains anywhere else
   // in a URL are never sources. Bare tokens with "@" (emails, mentions) are skipped.
@@ -90,7 +90,7 @@ const XFPBlockedSources = {
     const hosts = new Set();
     const domain = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
     for (const value of strings) {
-      for (let token of String(value || '').split(/[\s<>"\u201c\u201d]+/)) {
+      for (let token of String(value || '').split(/\s+/)) {
         token = token.replace(/^[^a-z0-9]+/i, '');
         if (!token) continue;
         let host;
@@ -108,17 +108,29 @@ const XFPBlockedSources = {
     return hosts;
   },
 
+  // A link's href, parsed whole by the URL parser: only its hostname counts.
+  hrefHost(href) {
+    try {
+      const url = new URL(String(href || ''));
+      return /^https?:$/.test(url.protocol) ? url.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '') : '';
+    } catch { return ''; }
+  },
+
   domainMatches(host, domain) {
     return host === domain || host.endsWith('.' + domain);
   },
 
-  // post: { handles: [...], links: [...hrefs and visible link text], publisher }
+  // post: { handles: [...], hrefs: [...absolute link hrefs], links: [...visible text], publisher }
   // Returns { label, reason } for the first matching rule, or null.
   match(post, settings) {
     const rules = this.rules(settings);
     if (!rules.length || !post) return null;
     const handles = new Set([].concat(post.handles || []).map(h => this.normalizeHandle(h)).filter(Boolean));
     const hosts = this.hostsIn([].concat(post.links || []));
+    for (const href of [].concat(post.hrefs || [])) {
+      const host = this.hrefHost(href);
+      if (host) hosts.add(host);
+    }
     const publisher = String(post.publisher || '').trim().toLowerCase();
     for (const rule of rules) {
       if (rule.handles.some(h => handles.has(h))) return { label: rule.label, reason: 'account' };

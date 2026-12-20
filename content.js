@@ -338,10 +338,12 @@
     for (const link of quote?.querySelectorAll(`${selectors.author} a[href^="/"]`) || []) {
       handles.push(link.getAttribute('href').split('/')[1]);
     }
+    const hrefs = [];
     const links = [];
     for (const link of article.querySelectorAll('a[href]')) {
-      const href = link.getAttribute('href') || '';
-      if (/^https?:\/\//i.test(href)) links.push(href);
+      // External links only (X's own relative links would all read as x.com).
+      // link.href is the browser's normalised URL; the matcher parses it whole.
+      if (/^https?:\/\//i.test(link.getAttribute('href') || '')) hrefs.push(link.href);
       if (!link.closest(selectors.author)) links.push(link.textContent || '');
     }
     // Card pieces are read one text node at a time: their textContent runs
@@ -351,7 +353,7 @@
       while (walker.nextNode()) links.push(walker.currentNode.nodeValue);
     }
     links.push(card.tweet.text || '');
-    return { handles, links };
+    return { handles, hrefs, links };
   }
 
   function blockedSource(article, card) {

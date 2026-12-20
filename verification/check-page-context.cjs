@@ -512,14 +512,28 @@ async function blockedSources(browser) {
     post(18, 'someaccount', { text: calm }),
     post(19, 'friend', { text: `${calm} <a href="https://example.org/?next=https://nytimes.com/story">example.org/articles/nytimes.com</a>` }),
     post(20, 'friend', { text: calm, after: '<div data-testid="card.wrapper"><a href="https://t.co/c"><span>nytimes.com</span><span>A headline</span></a></div>' }),
-    post(21, 'friend', { text: `${calm} https://example.org/?topics=other,nytimes.com <a href="https://example.org/articles/(nytimes.com)">example.org/#other;nytimes.com</a>` })
+    post(21, 'friend', { text: `${calm} https://example.org/?topics=other,nytimes.com <a href="https://example.org/articles/(nytimes.com)">example.org/#other;nytimes.com</a>` }),
+    post(22, 'friend', { text: `${calm} see https://example.org/path"nytimes.com and https://example.org/?q=&lt;nytimes.com&gt; <a id="raw22">link</a>` })
   ].join('');
   const fx = await fixture(browser, { posts });
-  for (const id of [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]) await fx.state(id, 'visible');
+  // Raw href attributes with quote, angle-bracket and curly-quote characters.
+  await fx.page.evaluate(() => {
+    const anchor = document.getElementById('raw22');
+    anchor.setAttribute('href', 'https://example.org/path"nytimes.com');
+    for (const href of ['https://example.org/?q=<nytimes.com>', 'https://example.org/#x\u201cnytimes.com']) {
+      const extra = anchor.cloneNode();
+      extra.removeAttribute('id');
+      extra.setAttribute('href', href);
+      extra.textContent = 'more';
+      anchor.after(extra);
+    }
+  });
+  for (const id of [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]) await fx.state(id, 'visible');
 
   await fx.settings({ blockedSourcePresets: ['nyt'] });
   for (const id of [11, 12, 13, 15, 20]) await fx.state(id, 'hidden');
-  for (const id of [14, 16, 17, 18, 19, 21]) await fx.state(id, 'visible');
+  for (const id of [14, 16, 17, 18, 19, 21, 22]) await fx.state(id, 'visible');
+  await fx.check(() => document.querySelectorAll('#p22 a[href^="https://example.org"]').length === 3);
 
   // A link card X fills in after the text is still caught.
   await fx.page.evaluate(html => document.getElementById('p16').insertAdjacentHTML('beforeend', html), card('cooking.nytimes.com'));

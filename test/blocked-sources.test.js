@@ -49,7 +49,9 @@ test('NYT preset hides links to nytimes.com, its subdomains and nyti.ms', () => 
     'see nytimes.com, then rest',
     '(https://nytimes.com)',
     'https://user@nytimes.com:443/a',
-    'From nytimes.com: a story'
+    'From nytimes.com: a story',
+    '"nytimes.com"',
+    '\u201cnytimes.com\u201d'
   ]) {
     assert.equal(B.match({ handles: ['friend'], links: [link] }, nyt)?.reason, 'link', link);
   }
@@ -68,9 +70,23 @@ test('lookalike domains and mentions are not NYT', () => {
     'https://example.org/articles/(nytimes.com)', 'https://example.org/?topics=other,nytimes.com',
     'https://example.org/#other;nytimes.com', 'see (https://example.org/a,nytimes.com) now',
     'example.org/articles/(nytimes.com)', 'example.org/?topics=a;nytimes.com',
-    'https://example.org\\@nytimes.com/', 'https://example.org:443/nytimes.com'
+    'https://example.org\\@nytimes.com/', 'https://example.org:443/nytimes.com',
+    // Quotes and angle brackets can sit inside a URL too.
+    'https://example.org/path"nytimes.com', 'https://example.org/?q=<nytimes.com>',
+    'https://example.org/#x\u201cnytimes.com', 'see https://example.org/path"nytimes.com" now'
   ]) {
     assert.equal(B.match({ handles: ['friend'], links: [link] }, nyt), null, link);
+    assert.equal(B.match({ handles: ['friend'], hrefs: [link] }, nyt), null, `href ${link}`);
+  }
+});
+
+test('hrefs count only by their parsed hostname', () => {
+  for (const href of ['https://www.nytimes.com/a', 'https://cooking.nytimes.com/r', 'https://nyti.ms/x', 'https://user@nytimes.com:443/a']) {
+    assert.equal(B.match({ hrefs: [href] }, nyt)?.reason, 'link', href);
+  }
+  for (const href of ['https://example.org/path%22nytimes.com', 'https://example.org/?q=%3Cnytimes.com%3E',
+    'https://nytimes.com@example.org/', '/nytimes.com', 'javascript:nytimes.com', 'not a url nytimes.com']) {
+    assert.equal(B.match({ hrefs: [href] }, nyt), null, href);
   }
 });
 

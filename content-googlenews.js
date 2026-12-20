@@ -306,7 +306,7 @@
   function applyFilter(articleEl, article, score) {
     if (!VibeFilter.settings.enabled) return;
 
-    const blocked = XFPBlockedSources.match({ publisher: article.authorName, links: [article.url] }, VibeFilter.settings);
+    const blocked = XFPBlockedSources.match({ publisher: article.authorName, hrefs: [article.url] }, VibeFilter.settings);
     const shouldShow = !blocked && VibeFilter.shouldShow(score);
     const vibeLabel = blocked
       ? { label: `🚫 ${blocked.label}`, class: 'vibe-blocked' }
