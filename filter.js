@@ -81,24 +81,27 @@ const XFPBlockedSources = {
 
   // Hostnames named in hrefs or visible text (X shows link cards as "From nytimes.com"
   // and wraps hrefs in t.co, so the visible text matters as much as the href).
-  // Each whitespace-separated token names at most one host: a URL counts only by
-  // its parsed hostname, a bare "domain/path" only by the part before the path.
-  // Domains inside a URL's credentials, path, query or fragment are not sources,
-  // and tokens with "@" (emails, mentions) are skipped.
+  // Tokens are split on whitespace only, because ( ) , ; and the like are valid
+  // inside URLs. Each token then names at most one host: a URL ("scheme://")
+  // only by its authority (after any "user@", before any path, query or fragment),
+  // a bare "domain/path" only by the part before the path. Domains anywhere else
+  // in a URL are never sources. Bare tokens with "@" (emails, mentions) are skipped.
   hostsIn(strings) {
     const hosts = new Set();
     const domain = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
     for (const value of strings) {
-      for (let token of String(value || '').split(/[\s()<>\[\]{}"'\u201c\u201d\u2018\u2019,;|]+/)) {
+      for (let token of String(value || '').split(/[\s<>"\u201c\u201d]+/)) {
         token = token.replace(/^[^a-z0-9]+/i, '');
         if (!token) continue;
-        let host = '';
-        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(token)) {
-          try { host = new URL(token).hostname; } catch { continue; }
-        } else if (!token.includes('@')) {
-          host = token.split(/[\/?#:]/)[0];
+        let host;
+        const url = /^[a-z][a-z0-9+.-]*:\/\/([^\/\\?#]*)/i.exec(token);
+        if (url) {
+          host = url[1].slice(url[1].lastIndexOf('@') + 1).replace(/:\d*$/, '');
+        } else {
+          host = token.split(/[\/\\?#:]/)[0];
+          if (host.includes('@')) continue;
         }
-        host = host.toLowerCase().replace(/[.\u2026]+$/, '').replace(/^www\./, '');
+        host = host.toLowerCase().replace(/[^a-z0-9]+$/, '').replace(/^www\./, '');
         if (domain.test(host)) hosts.add(host);
       }
     }

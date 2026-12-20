@@ -44,7 +44,12 @@ test('NYT preset hides links to nytimes.com, its subdomains and nyti.ms', () => 
     'NYTIMES.COM',
     '(nytimes.com)',
     'https://www.nytimes.com/2026/12/20/us/very-long-sto…',
-    'Headline here From nytimes.com'
+    'Headline here From nytimes.com',
+    'Sources: (nytimes.com), example.org',
+    'see nytimes.com, then rest',
+    '(https://nytimes.com)',
+    'https://user@nytimes.com:443/a',
+    'From nytimes.com: a story'
   ]) {
     assert.equal(B.match({ handles: ['friend'], links: [link] }, nyt)?.reason, 'link', link);
   }
@@ -58,7 +63,12 @@ test('lookalike domains and mentions are not NYT', () => {
     'https://nytimes.com@notnyt.example/story', 'https://example.org/articles/nytimes.com',
     'https://example.org/?next=https://nytimes.com/story', 'https://example.org/a#nytimes.com',
     'see example.org/articles/nytimes.com today', 'example.org/?u=nyti.ms/abc',
-    'read https://example.org/?next=https://nytimes.com/story now'
+    'read https://example.org/?next=https://nytimes.com/story now',
+    // Punctuation is valid inside URLs and must not split one into two hosts.
+    'https://example.org/articles/(nytimes.com)', 'https://example.org/?topics=other,nytimes.com',
+    'https://example.org/#other;nytimes.com', 'see (https://example.org/a,nytimes.com) now',
+    'example.org/articles/(nytimes.com)', 'example.org/?topics=a;nytimes.com',
+    'https://example.org\\@nytimes.com/', 'https://example.org:443/nytimes.com'
   ]) {
     assert.equal(B.match({ handles: ['friend'], links: [link] }, nyt), null, link);
   }
