@@ -447,7 +447,7 @@ async function popupPreferences(browser) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(setup, { local: { popupSettingsExpanded: true } });
-  const files = new Set(['popup.html', 'popup.js', 'page-context.js', 'providers.js', 'secretary.js', 'secretary-ui.js']);
+  const files = new Set(['popup.html', 'popup.js', 'page-context.js', 'providers.js', 'filter.js', 'secretary.js', 'secretary-ui.js']);
   await page.route('**/*', request => {
     const url = new URL(request.request().url());
     const file = url.pathname.slice(1);
@@ -467,9 +467,97 @@ async function popupPreferences(browser) {
   });
   await page.evaluate(() => chrome.storage.sync.set({ xfp_context_search: 'normal' }));
   assert.equal(await search.inputValue(), 'normal');
+
+  // Blocked sources: off by default, the NYT toggle and the custom list persist.
+  const nyt = page.getByRole('checkbox', { name: 'Hide The New York Times' });
+  assert.equal(await nyt.isChecked(), false);
+  await nyt.check();
+  const list = page.getByRole('textbox', { name: /Also hide/ });
+  await list.fill('Example.com\n@SomeOne\nnot a domain');
+  await list.blur();
+  await page.getByText('Ignored, not a domain or @account: not a domain').waitFor();
+  const saved = (await page.evaluate(() => chrome.storage.sync.get('vibeFilterSettings'))).vibeFilterSettings;
+  assert.deepEqual(saved.blockedSourcePresets, ['nyt']);
+  assert.deepEqual(saved.blockedSources, ['example.com', '@someone']);
+  if (process.env.XFP_SCREENSHOT) {
+    await page.setViewportSize({ width: 380, height: 900 });
+    await list.fill('example.com\n@someaccount');
+    await list.blur();
+    await page.getByText('Hiding 2 more sources.').waitFor();
+    await page.locator('#blockedSourcesSettings').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: process.env.XFP_SCREENSHOT, clip: await page.locator('#blockedSourcesSettings').evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return { x: 0, y: Math.max(0, r.top + scrollY - 120), width: 380, height: r.height + 200 };
+    }), fullPage: true });
+  }
+  await nyt.uncheck();
+  assert.deepEqual((await page.evaluate(() => chrome.storage.sync.get('vibeFilterSettings'))).vibeFilterSettings.blockedSourcePresets, []);
   assert.deepEqual(errors, []);
   await context.close();
-  return 4;
+  return 9;
+}
+
+async function blockedSources(browser) {
+  const calm = 'grateful for this wonderful thoughtful research';
+  const card = domain => `<div data-testid="card.wrapper"><a href="https://t.co/card"><span>From ${domain}</span></a></div>`;
+  const quote = author => `<div data-testid="quoteTweet"><div data-testid="User-Name"><a href="/${author}"><span>@${author}</span></a></div><div>quoted</div></div>`;
+  const posts = [
+    post(11, 'nytimes', { text: calm }),
+    post(12, 'friend', { text: calm, after: card('nytimes.com') }),
+    post(13, 'friend', { text: `${calm} <a href="https://t.co/abc">nyti.ms/abc</a>` }),
+    post(14, 'friend', { text: `${calm} cc @nytimes` }),
+    post(15, 'friend', { text: calm, after: quote('NYTPolitics') }),
+    post(16, 'friend', { text: calm }),
+    post(17, 'friend', { text: calm, after: card('notnytimes.com') }),
+    post(18, 'someaccount', { text: calm }),
+    post(19, 'friend', { text: `${calm} <a href="https://example.org/?next=https://nytimes.com/story">example.org/articles/nytimes.com</a>` }),
+    post(20, 'friend', { text: calm, after: '<div data-testid="card.wrapper"><a href="https://t.co/c"><span>nytimes.com</span><span>A headline</span></a></div>' }),
+    post(21, 'friend', { text: `${calm} https://example.org/?topics=other,nytimes.com <a href="https://example.org/articles/(nytimes.com)">example.org/#other;nytimes.com</a>` }),
+    post(22, 'friend', { text: `${calm} see https://example.org/path"nytimes.com and https://example.org/?q=&lt;nytimes.com&gt; <a id="raw22">link</a>` })
+  ].join('');
+  const fx = await fixture(browser, { posts });
+  // Raw href attributes with quote, angle-bracket and curly-quote characters.
+  await fx.page.evaluate(() => {
+    const anchor = document.getElementById('raw22');
+    anchor.setAttribute('href', 'https://example.org/path"nytimes.com');
+    for (const href of ['https://example.org/?q=<nytimes.com>', 'https://example.org/#x\u201cnytimes.com']) {
+      const extra = anchor.cloneNode();
+      extra.removeAttribute('id');
+      extra.setAttribute('href', href);
+      extra.textContent = 'more';
+      anchor.after(extra);
+    }
+  });
+  for (const id of [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]) await fx.state(id, 'visible');
+
+  await fx.settings({ blockedSourcePresets: ['nyt'] });
+  for (const id of [11, 12, 13, 15, 20]) await fx.state(id, 'hidden');
+  for (const id of [14, 16, 17, 18, 19, 21, 22]) await fx.state(id, 'visible');
+  await fx.check(() => document.querySelectorAll('#p22 a[href^="https://example.org"]').length === 3);
+
+  // A link card X fills in after the text is still caught.
+  await fx.page.evaluate(html => document.getElementById('p16').insertAdjacentHTML('beforeend', html), card('cooking.nytimes.com'));
+  await fx.state(16, 'hidden');
+
+  // Collapse mode names the source; Show reveals one post.
+  await fx.settings({ filterMode: 'label' });
+  await fx.state(11, 'stub');
+  await fx.check(() => document.getElementById('p11').previousElementSibling.textContent.includes('🚫 The New York Times'));
+  await fx.page.locator('#p11').locator('xpath=preceding-sibling::div[1]').getByRole('button', { name: 'Show' }).click();
+  await fx.state(11, 'shown');
+  await fx.state(12, 'stub');
+
+  // Custom entries; turning the preset off restores NYT posts.
+  await fx.settings({ blockedSourcePresets: [], blockedSources: ['@someaccount'] });
+  for (const id of [12, 13, 15, 16]) await fx.state(id, 'visible');
+  await fx.state(18, 'stub');
+  await fx.settings({ blockedSources: [], filterMode: 'hide' });
+  await fx.state(18, 'visible');
+
+  // The master switch also stops source blocking.
+  await fx.settings({ blockedSourcePresets: ['nyt'], enabled: false });
+  await fx.state(12, 'visible');
+  return fx.close();
 }
 
 (async () => {
@@ -479,7 +567,8 @@ async function popupPreferences(browser) {
   try {
     const checks = await browsingAndParticipation(browser) + await overridesAndLateScores(browser) +
       await identityFallbacks(browser) + await popupPreferences(browser) +
-      await refinementHandoff(browser) + await isolatedStubRemoval(browser);
+      await refinementHandoff(browser) + await isolatedStubRemoval(browser) +
+      await blockedSources(browser);
     console.log(`PASS: ${checks} sandboxed Chrome fixture checks, plus keyboard, settings and zero page errors`);
   } finally {
     await browser.close();

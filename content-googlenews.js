@@ -306,8 +306,11 @@
   function applyFilter(articleEl, article, score) {
     if (!VibeFilter.settings.enabled) return;
 
-    const shouldShow = VibeFilter.shouldShow(score);
-    const vibeLabel = VibeFilter.getVibeLabel(score);
+    const blocked = XFPBlockedSources.match({ publisher: article.authorName, hrefs: [article.url] }, VibeFilter.settings);
+    const shouldShow = !blocked && VibeFilter.shouldShow(score);
+    const vibeLabel = blocked
+      ? { label: `🚫 ${blocked.label}`, class: 'vibe-blocked' }
+      : VibeFilter.getVibeLabel(score);
 
     // Remove any existing vibe indicators
     articleEl.querySelector('.xfp-vibe-indicator')?.remove();

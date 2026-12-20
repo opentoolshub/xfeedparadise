@@ -115,6 +115,19 @@ Click the extension icon to access:
 - **Filter Mode**: Choose how to handle low-vibe tweets
 - **Show vibe scores**: Debug mode to see scores on each tweet
 - **Stats**: View how many tweets have been collected
+- **Blocked sources**: Hide posts from chosen publications, whatever their score (see below)
+
+### Blocked sources
+Off by default. Under **Settings & Stats → Blocked sources** in the popup:
+
+- **Hide The New York Times** hides a post on X when its author or the author of a post it quotes is one of the accounts below, or when it links to `nytimes.com` (any subdomain) or `nyti.ms`. On Google News it hides stories whose publisher is The New York Times.
+- **Also hide** takes your own list, one per line: a domain such as `example.com` (subdomains included) or an account such as `@someaccount`.
+
+Hidden posts follow your Filter Mode (hide, dim or collapse) and "Where to filter on X" settings, and the collapsed row names the source, for example "Hidden by XFeed Paradise · 🚫 The New York Times". **Show** still reveals one. Matching runs on the page; nothing is sent anywhere.
+
+The New York Times preset covers these institutional accounts: @nytimes, @nytopinion, @nytimesworld, @nytpolitics, @nytnational, @nytmetro, @nytimesbusiness, @nytimestech, @nytscience, @nythealth, @nytclimate, @nytimesarts, @nytimesbooks, @nytstyles, @nytmag, @nytfood, @nytimestravel, @nytsports, @nytgraphics, @nytimesphoto. Individual reporters' accounts are not included: they post their own views as well as NYT links (links are caught anyway). Add any of them to **Also hide** if you want.
+
+Limits: X wraps links in `t.co`, so a link is recognised from the visible link text or link card ("From nytimes.com"). A bare `t.co` link with no visible domain is not caught. A link counts only by the site it points to: `nytimes.com` inside another site's path or query (for example `example.org/?next=https://nytimes.com/…`) does not. Mentions of @nytimes in someone else's post are not blocked.
 
 ### Customization
 Edit `filter.js` to customize the scoring algorithm:

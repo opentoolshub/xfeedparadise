@@ -4,6 +4,143 @@
 // Provider HTTP calls run in the background worker (see providers.js);
 // this content-script side batches posts and blends AI with keyword scores.
 
+// Blocked sources: hide posts from chosen publications regardless of score.
+// Matching is local and deterministic (no AI, nothing sent anywhere).
+// A post matches when its author or quoted author is a listed account, a link
+// in it points at a listed domain (or a subdomain), or, on Google News, its
+// publisher name is listed. Off by default: nothing is blocked until the person
+// turns a preset on or adds their own entries.
+const XFPBlockedSources = {
+  // Presets are small, documented lists. Institutional accounts only: staff
+  // reporters' personal accounts are not the publication, and people can add
+  // any handle themselves.
+  PRESETS: Object.freeze({
+    nyt: Object.freeze({
+      id: 'nyt',
+      label: 'The New York Times',
+      domains: Object.freeze(['nytimes.com', 'nyti.ms']),
+      handles: Object.freeze([
+        'nytimes', 'nytopinion', 'nytimesworld', 'nytpolitics', 'nytnational',
+        'nytmetro', 'nytimesbusiness', 'nytimestech', 'nytscience', 'nythealth',
+        'nytclimate', 'nytimesarts', 'nytimesbooks', 'nytstyles', 'nytmag',
+        'nytfood', 'nytimestravel', 'nytsports', 'nytgraphics', 'nytimesphoto'
+      ]),
+      publishers: Object.freeze(['the new york times', 'new york times'])
+    })
+  }),
+
+  normalizeHandle(value) {
+    const handle = String(value || '').trim().replace(/^@/, '').toLowerCase();
+    return /^[a-z0-9_]{1,15}$/.test(handle) ? handle : '';
+  },
+
+  normalizeDomain(value) {
+    let host = String(value || '').trim().toLowerCase();
+    if (!host) return '';
+    try {
+      if (/^[a-z][a-z0-9+.-]*:\/\//.test(host)) host = new URL(host).hostname;
+    } catch { return ''; }
+    host = host.split(/[\/?#:]/)[0].replace(/^www\./, '').replace(/\.$/, '');
+    return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host) ? host : '';
+  },
+
+  // One entry per line or comma: "@handle" is an account, anything else a domain.
+  parseList(text) {
+    const entries = [];
+    const invalid = [];
+    for (const raw of String(text || '').split(/[\n,]+/)) {
+      const item = raw.trim();
+      if (!item) continue;
+      const value = item.startsWith('@') ? (this.normalizeHandle(item) && '@' + this.normalizeHandle(item))
+        : this.normalizeDomain(item);
+      if (!value) invalid.push(item);
+      else if (!entries.includes(value)) entries.push(value);
+    }
+    return { entries, invalid };
+  },
+
+  // Active rules from settings: enabled presets first, then the person's own list.
+  rules(settings = {}) {
+    const rules = [];
+    for (const id of [].concat(settings.blockedSourcePresets || [])) {
+      const preset = this.PRESETS[id];
+      if (preset) rules.push({ label: preset.label, domains: preset.domains, handles: preset.handles, publishers: preset.publishers });
+    }
+    for (const entry of [].concat(settings.blockedSources || [])) {
+      const handle = String(entry).startsWith('@') ? this.normalizeHandle(entry) : '';
+      const domain = handle ? '' : this.normalizeDomain(entry);
+      if (handle) rules.push({ label: '@' + handle, domains: [], handles: [handle], publishers: [] });
+      else if (domain) rules.push({ label: domain, domains: [domain], handles: [], publishers: [] });
+    }
+    return rules;
+  },
+
+  hasRules(settings) {
+    return this.rules(settings).length > 0;
+  },
+
+  // Hostnames named in hrefs or visible text (X shows link cards as "From nytimes.com"
+  // and wraps hrefs in t.co, so the visible text matters as much as the href).
+  // This reads display text. Real hrefs go through hrefHost instead. Tokens are
+  // split on whitespace only, because any other character can sit inside a URL. Each token then names at most one host: a URL ("scheme://")
+  // only by its authority (after any "user@", before any path, query or fragment),
+  // a bare "domain/path" only by the part before the path. Domains anywhere else
+  // in a URL are never sources. Bare tokens with "@" (emails, mentions) are skipped.
+  hostsIn(strings) {
+    const hosts = new Set();
+    const domain = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+    for (const value of strings) {
+      for (let token of String(value || '').split(/\s+/)) {
+        token = token.replace(/^[^a-z0-9]+/i, '');
+        if (!token) continue;
+        let host;
+        const url = /^[a-z][a-z0-9+.-]*:\/\/([^\/\\?#]*)/i.exec(token);
+        if (url) {
+          host = url[1].slice(url[1].lastIndexOf('@') + 1).replace(/:\d*$/, '');
+        } else {
+          host = token.split(/[\/\\?#:]/)[0];
+          if (host.includes('@')) continue;
+        }
+        host = host.toLowerCase().replace(/[^a-z0-9]+$/, '').replace(/^www\./, '');
+        if (domain.test(host)) hosts.add(host);
+      }
+    }
+    return hosts;
+  },
+
+  // A link's href, parsed whole by the URL parser: only its hostname counts.
+  hrefHost(href) {
+    try {
+      const url = new URL(String(href || ''));
+      return /^https?:$/.test(url.protocol) ? url.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '') : '';
+    } catch { return ''; }
+  },
+
+  domainMatches(host, domain) {
+    return host === domain || host.endsWith('.' + domain);
+  },
+
+  // post: { handles: [...], hrefs: [...absolute link hrefs], links: [...visible text], publisher }
+  // Returns { label, reason } for the first matching rule, or null.
+  match(post, settings) {
+    const rules = this.rules(settings);
+    if (!rules.length || !post) return null;
+    const handles = new Set([].concat(post.handles || []).map(h => this.normalizeHandle(h)).filter(Boolean));
+    const hosts = this.hostsIn([].concat(post.links || []));
+    for (const href of [].concat(post.hrefs || [])) {
+      const host = this.hrefHost(href);
+      if (host) hosts.add(host);
+    }
+    const publisher = String(post.publisher || '').trim().toLowerCase();
+    for (const rule of rules) {
+      if (rule.handles.some(h => handles.has(h))) return { label: rule.label, reason: 'account' };
+      if ([...hosts].some(host => rule.domains.some(d => this.domainMatches(host, d)))) return { label: rule.label, reason: 'link' };
+      if (publisher && rule.publishers.includes(publisher)) return { label: rule.label, reason: 'publisher' };
+    }
+    return null;
+  }
+};
+
 const VibeFilter = {
   // Default settings
   settings: {
@@ -15,6 +152,8 @@ const VibeFilter = {
     debugMode: false,
     customPositiveWords: [],
     customNegativeWords: [],
+    blockedSourcePresets: [],
+    blockedSources: [],
   },
 
   aiScorer: null,
@@ -424,3 +563,4 @@ const VibeFilter = {
 };
 
 window.VibeFilter = VibeFilter;
+window.XFPBlockedSources = XFPBlockedSources;

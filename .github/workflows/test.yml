@@ -1,0 +1,21 @@
+name: test
+
+# push runs on every branch so fork branches get a check on their own SHA
+# even when the base repository does not run workflows for fork PRs.
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Unit tests use only Node built-ins; no install needed.
+      - run: node --test
