@@ -1,9 +1,10 @@
 name: test
 
+# push runs on every branch so fork branches get a check on their own SHA
+# even when the base repository does not run workflows for fork PRs.
 on:
   pull_request:
   push:
-    branches: [main]
 
 permissions:
   contents: read
