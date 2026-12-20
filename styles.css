@@ -592,58 +592,101 @@
   position: relative;
 }
 
+/* Quiet rows: the page's own background, X's 16px gutter and 15px type.
+   Colours are checked against X's Lights out, Dim and Default backgrounds in
+   test/quiet-rows.test.js. */
 .xfp-context-banner,
 .xfp-stub {
-  --xfp-context-bg: #241e32;
-  --xfp-context-fg: #f2ebff;
-  --xfp-context-line: #9c8eae;
-  --xfp-context-accent: #e1c9ff;
+  --xfp-context-fg: #e7e9ea;
+  --xfp-context-muted: #9aa6b2;
+  --xfp-context-accent: #cdb9fa;
+  --xfp-context-line: rgba(139, 152, 165, 0.3);
+  --xfp-context-hover: rgba(205, 185, 250, 0.12);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  justify-content: space-between;
+  gap: 0 12px;
   box-sizing: border-box;
-  min-height: 44px;
-  padding: 2px 12px;
-  background: var(--xfp-context-bg);
-  color: var(--xfp-context-fg);
-  border: 1px solid var(--xfp-context-line);
-  border-radius: 8px;
-  font: 500 13px/1.4 system-ui, sans-serif;
+  min-height: 48px;
+  padding: 6px 16px;
+  background: transparent;
+  color: var(--xfp-context-muted);
+  font: 400 15px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 .xfp-context-banner[data-theme="light"],
 .xfp-stub[data-theme="light"] {
-  --xfp-context-bg: #f6f0ff;
-  --xfp-context-fg: #281d3d;
-  --xfp-context-line: #76618d;
-  --xfp-context-accent: #542880;
+  --xfp-context-fg: #0f1419;
+  --xfp-context-muted: #536471;
+  --xfp-context-accent: #5b34a8;
+  --xfp-context-line: rgba(83, 100, 113, 0.24);
+  --xfp-context-hover: rgba(91, 52, 168, 0.08);
 }
 
 .xfp-context-banner {
-  margin: 8px 12px;
-}
-
-.xfp-stub {
-  margin: 2px 12px;
+  border-bottom: 1px solid var(--xfp-context-line);
 }
 
 .xfp-context-banner > span:first-child,
-.xfp-stub > span {
+.xfp-stub-text {
   flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.xfp-context-banner > span:first-child {
+  color: var(--xfp-context-fg);
+}
+
+.xfp-stub-mark {
+  margin-right: 8px;
+  font-size: 13px;
+}
+
+/* Followers of a grouped run: the first post's row speaks for them. */
+.xfp-grouped {
+  display: none !important;
+}
+
+/* Actions stay together: on one line they sit at the right edge, and when the
+   column is too narrow they move below the text as a pair. The negative
+   margin pulls the button text toward the gutter and leaves room for the
+   focus ring inside the column. */
+.xfp-context-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  margin: 0 -8px;
+}
+
+.xfp-context-actions[hidden] {
+  display: none;
 }
 
 .xfp-context-banner button,
 .xfp-stub button {
   flex-shrink: 0;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--xfp-context-line);
-  border-radius: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
   background: transparent;
   color: var(--xfp-context-accent);
   font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.xfp-stub button {
+  /* Show and Hide share one box, so the control does not move when toggled. */
+  min-width: 68px;
+  /* Stays at the right edge when a long label wraps it onto its own line. */
+  margin-left: auto;
+  margin-right: -8px;
 }
 
 .xfp-context-banner button[hidden] {
@@ -652,7 +695,7 @@
 
 .xfp-context-banner button:hover,
 .xfp-stub button:hover {
-  text-decoration: underline;
+  background: var(--xfp-context-hover);
 }
 
 .xfp-context-banner button:focus-visible,
@@ -660,6 +703,13 @@
 .xfp-context-settings :is(input, select):focus-visible {
   outline: 2px solid var(--xfp-context-accent, #e1c9ff);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xfp-context-banner button,
+  .xfp-stub button {
+    transition: none;
+  }
 }
 
 .xfp-visually-hidden {
@@ -705,6 +755,11 @@
   .xfp-stub button {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* Keep Show and Hide the same width on touch screens too. */
+  .xfp-stub button {
+    min-width: 68px;
   }
 }
 
