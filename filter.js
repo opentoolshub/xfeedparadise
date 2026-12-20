@@ -81,15 +81,26 @@ const XFPBlockedSources = {
 
   // Hostnames named in hrefs or visible text (X shows link cards as "From nytimes.com"
   // and wraps hrefs in t.co, so the visible text matters as much as the href).
+  // Each whitespace-separated token names at most one host: a URL counts only by
+  // its parsed hostname, a bare "domain/path" only by the part before the path.
+  // Domains inside a URL's credentials, path, query or fragment are not sources,
+  // and tokens with "@" (emails, mentions) are skipped.
   hostsIn(strings) {
     const hosts = new Set();
-    const pattern = /(?:^|[^a-z0-9.@-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?![a-z0-9-])/gi;
+    const domain = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
     for (const value of strings) {
-      const text = String(value || '');
-      try {
-        if (/^https?:\/\//i.test(text)) hosts.add(new URL(text).hostname.toLowerCase().replace(/^www\./, ''));
-      } catch {}
-      for (const match of text.matchAll(pattern)) hosts.add(match[1].toLowerCase().replace(/^www\./, ''));
+      for (let token of String(value || '').split(/[\s()<>\[\]{}"'\u201c\u201d\u2018\u2019,;|]+/)) {
+        token = token.replace(/^[^a-z0-9]+/i, '');
+        if (!token) continue;
+        let host = '';
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(token)) {
+          try { host = new URL(token).hostname; } catch { continue; }
+        } else if (!token.includes('@')) {
+          host = token.split(/[\/?#:]/)[0];
+        }
+        host = host.toLowerCase().replace(/[.\u2026]+$/, '').replace(/^www\./, '');
+        if (domain.test(host)) hosts.add(host);
+      }
     }
     return hosts;
   },

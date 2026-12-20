@@ -344,8 +344,11 @@
       if (/^https?:\/\//i.test(href)) links.push(href);
       if (!link.closest(selectors.author)) links.push(link.textContent || '');
     }
-    for (const node of article.querySelectorAll('[data-testid="card.wrapper"], [data-testid="card.layoutSmall.detail"], [data-testid="card.layoutLarge.detail"]')) {
-      links.push(node.textContent || '');
+    // Card pieces are read one text node at a time: their textContent runs
+    // spans together ("nytimes.comHeadline") without spaces.
+    for (const node of article.querySelectorAll('[data-testid="card.wrapper"]')) {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) links.push(walker.currentNode.nodeValue);
     }
     links.push(card.tweet.text || '');
     return { handles, links };

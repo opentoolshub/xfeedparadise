@@ -509,14 +509,16 @@ async function blockedSources(browser) {
     post(15, 'friend', { text: calm, after: quote('NYTPolitics') }),
     post(16, 'friend', { text: calm }),
     post(17, 'friend', { text: calm, after: card('notnytimes.com') }),
-    post(18, 'someaccount', { text: calm })
+    post(18, 'someaccount', { text: calm }),
+    post(19, 'friend', { text: `${calm} <a href="https://example.org/?next=https://nytimes.com/story">example.org/articles/nytimes.com</a>` }),
+    post(20, 'friend', { text: calm, after: '<div data-testid="card.wrapper"><a href="https://t.co/c"><span>nytimes.com</span><span>A headline</span></a></div>' })
   ].join('');
   const fx = await fixture(browser, { posts });
-  for (const id of [11, 12, 13, 14, 15, 16, 17, 18]) await fx.state(id, 'visible');
+  for (const id of [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) await fx.state(id, 'visible');
 
   await fx.settings({ blockedSourcePresets: ['nyt'] });
-  for (const id of [11, 12, 13, 15]) await fx.state(id, 'hidden');
-  for (const id of [14, 16, 17, 18]) await fx.state(id, 'visible');
+  for (const id of [11, 12, 13, 15, 20]) await fx.state(id, 'hidden');
+  for (const id of [14, 16, 17, 18, 19]) await fx.state(id, 'visible');
 
   // A link card X fills in after the text is still caught.
   await fx.page.evaluate(html => document.getElementById('p16').insertAdjacentHTML('beforeend', html), card('cooking.nytimes.com'));

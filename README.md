@@ -127,7 +127,7 @@ Hidden posts follow your Filter Mode (hide, dim or collapse) and "Where to filte
 
 The New York Times preset covers these institutional accounts: @nytimes, @nytopinion, @nytimesworld, @nytpolitics, @nytnational, @nytmetro, @nytimesbusiness, @nytimestech, @nytscience, @nythealth, @nytclimate, @nytimesarts, @nytimesbooks, @nytstyles, @nytmag, @nytfood, @nytimestravel, @nytsports, @nytgraphics, @nytimesphoto. Individual reporters' accounts are not included: they post their own views as well as NYT links (links are caught anyway). Add any of them to **Also hide** if you want.
 
-Limits: X wraps links in `t.co`, so a link is recognised from the visible link text or link card ("From nytimes.com"). A bare `t.co` link with no visible domain is not caught. Mentions of @nytimes in someone else's post are not blocked.
+Limits: X wraps links in `t.co`, so a link is recognised from the visible link text or link card ("From nytimes.com"). A bare `t.co` link with no visible domain is not caught. A link counts only by the site it points to: `nytimes.com` inside another site's path or query (for example `example.org/?next=https://nytimes.com/…`) does not. Mentions of @nytimes in someone else's post are not blocked.
 
 ### Customization
 Edit `filter.js` to customize the scoring algorithm:

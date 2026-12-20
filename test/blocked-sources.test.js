@@ -41,7 +41,10 @@ test('NYT preset hides links to nytimes.com, its subdomains and nyti.ms', () => 
     'nytimes.com/2026/12/20/us/sto…',
     'https://nyti.ms/3abc',
     'Read this: nyti.ms/3abc today',
-    'NYTIMES.COM'
+    'NYTIMES.COM',
+    '(nytimes.com)',
+    'https://www.nytimes.com/2026/12/20/us/very-long-sto…',
+    'Headline here From nytimes.com'
   ]) {
     assert.equal(B.match({ handles: ['friend'], links: [link] }, nyt)?.reason, 'link', link);
   }
@@ -50,7 +53,12 @@ test('NYT preset hides links to nytimes.com, its subdomains and nyti.ms', () => 
 test('lookalike domains and mentions are not NYT', () => {
   for (const link of [
     'https://notnytimes.com/a', 'https://nytimes.com.evil.example/a', 'nytimes.community',
-    'I disagree with @nytimes here', 'the nytimes building', 'https://t.co/abc123', 'mail me at x@nytimes.com'
+    'I disagree with @nytimes here', 'the nytimes building', 'https://t.co/abc123', 'mail me at x@nytimes.com',
+    // Domains elsewhere in a URL are not its source (credentials, path, query, fragment).
+    'https://nytimes.com@notnyt.example/story', 'https://example.org/articles/nytimes.com',
+    'https://example.org/?next=https://nytimes.com/story', 'https://example.org/a#nytimes.com',
+    'see example.org/articles/nytimes.com today', 'example.org/?u=nyti.ms/abc',
+    'read https://example.org/?next=https://nytimes.com/story now'
   ]) {
     assert.equal(B.match({ handles: ['friend'], links: [link] }, nyt), null, link);
   }
