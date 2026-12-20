@@ -113,6 +113,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     showRefreshNotice();
   });
 
+  // Blocked sources: NYT preset plus the person's own domains/accounts.
+  const blockNyt = document.getElementById('blockNyt');
+  const blockedList = document.getElementById('blockedSourcesList');
+  const blockedStatus = document.getElementById('blockedSourcesStatus');
+  blockNyt.checked = [].concat(settings.blockedSourcePresets || []).includes('nyt');
+  blockedList.value = [].concat(settings.blockedSources || []).join('\n');
+  blockNyt.addEventListener('change', async () => {
+    const presets = [].concat((await loadSettings()).blockedSourcePresets || []).filter(id => id !== 'nyt');
+    if (blockNyt.checked) presets.unshift('nyt');
+    await saveSettings({ blockedSourcePresets: presets });
+    sendToContentScript({ type: 'UPDATE_SETTINGS', settings: { blockedSourcePresets: presets } });
+  });
+  blockedList.addEventListener('change', async () => {
+    const { entries, invalid } = XFPBlockedSources.parseList(blockedList.value);
+    await saveSettings({ blockedSources: entries });
+    sendToContentScript({ type: 'UPDATE_SETTINGS', settings: { blockedSources: entries } });
+    blockedStatus.textContent = invalid.length
+      ? `Ignored, not a domain or @account: ${invalid.join(', ')}`
+      : entries.length ? `Hiding ${entries.length} more source${entries.length === 1 ? '' : 's'}.` : '';
+  });
+
   document.getElementById('showFloatingBtn').addEventListener('change', async (e) => {
     await saveSettings({ floatingHidden: !e.target.checked });
     sendToContentScript({ type: 'UPDATE_FLOATING_VISIBILITY', visible: e.target.checked });
@@ -448,7 +469,9 @@ async function loadSettings() {
         floatingHidden: false,
         floatingPosition: 'bottom-right',
         customPositiveWords: [],
-        customNegativeWords: []
+        customNegativeWords: [],
+        blockedSourcePresets: [],
+        blockedSources: []
       };
       resolve({ ...defaults, ...result.vibeFilterSettings });
     });

@@ -808,6 +808,37 @@
       min-height: 30px;
     }
 
+    .blocked-sources label.checkbox-option {
+      justify-content: flex-start;
+      min-height: 0;
+      margin-bottom: 4px;
+    }
+
+    .blocked-sources .provider-field-label {
+      display: block;
+      min-height: 0;
+      margin-top: 10px;
+    }
+
+    .blocked-sources .hint {
+      padding-left: 26px;
+      color: #94a3b8;
+    }
+
+    .blocked-sources #blockedSourcesStatus {
+      padding-left: 0;
+      margin-top: 4px;
+    }
+
+    .blocked-sources-list {
+      width: 100%;
+      box-sizing: border-box;
+      resize: vertical;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
     .context-settings select {
       background: #242038;
       color: #f5f2fc;
@@ -886,6 +917,19 @@
 
       <fieldset id="contextSettings" class="context-settings">
         <legend>Where to filter on X</legend>
+      </fieldset>
+
+      <!-- Blocked sources -->
+      <fieldset class="context-settings blocked-sources" id="blockedSourcesSettings">
+        <legend>Blocked sources</legend>
+        <label class="checkbox-option">
+          <input type="checkbox" id="blockNyt" aria-describedby="blockNytHint">
+          <span>Hide The New York Times</span>
+        </label>
+        <div class="hint" id="blockNytHint">Posts from @nytimes and its section accounts, and posts linking to nytimes.com or nyti.ms. Hidden whatever their score.</div>
+        <label class="provider-field-label" for="blockedSourcesList">Also hide (one per line: a domain or an @account)</label>
+        <textarea id="blockedSourcesList" class="api-key-input blocked-sources-list" rows="2" placeholder="example.com&#10;@someaccount" spellcheck="false" aria-describedby="blockedSourcesStatus"></textarea>
+        <div class="hint" id="blockedSourcesStatus" role="status" aria-live="polite"></div>
       </fieldset>
 
       <!-- Threshold -->
@@ -1072,6 +1116,7 @@ Consider: Is it constructive? Informative? Does it spark joy or outrage?"></text
 
   <script src="providers.js"></script>
   <script src="page-context.js"></script>
+  <script src="filter.js"></script>
   <script src="popup.js"></script>
   <script src="secretary.js"></script>
   <script src="secretary-ui.js"></script>

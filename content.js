@@ -330,10 +330,41 @@
     if (hiddenTweets.length > 50) hiddenTweets.pop();
   }
 
+  // Accounts and links in a post, for blocked-source matching. Re-read on each
+  // pass because X fills in link cards after the text.
+  function sourceSignals(article, card) {
+    const handles = [card.identity.author || card.tweet.authorId];
+    const quote = article.querySelector(selectors.quote);
+    for (const link of quote?.querySelectorAll(`${selectors.author} a[href^="/"]`) || []) {
+      handles.push(link.getAttribute('href').split('/')[1]);
+    }
+    const links = [];
+    for (const link of article.querySelectorAll('a[href]')) {
+      const href = link.getAttribute('href') || '';
+      if (/^https?:\/\//i.test(href)) links.push(href);
+      if (!link.closest(selectors.author)) links.push(link.textContent || '');
+    }
+    for (const node of article.querySelectorAll('[data-testid="card.wrapper"], [data-testid="card.layoutSmall.detail"], [data-testid="card.layoutLarge.detail"]')) {
+      links.push(node.textContent || '');
+    }
+    links.push(card.tweet.text || '');
+    return { handles, links };
+  }
+
+  function blockedSource(article, card) {
+    const settings = VibeFilter.settings;
+    if (!XFPBlockedSources.hasRules(settings)) return null;
+    return XFPBlockedSources.match(sourceSignals(article, card), settings);
+  }
+
   function applyFilter(article, card, protectedThreadPost, policy) {
     const settings = VibeFilter.settings;
-    const vibeLabel = VibeFilter.getVibeLabel(card.score);
-    const below = !VibeFilter.shouldShow(card.score);
+    const blocked = settings.enabled ? blockedSource(article, card) : null;
+    card.blockedBy = blocked?.label || null;
+    const vibeLabel = blocked
+      ? { label: `🚫 ${blocked.label}`, class: 'vibe-blocked' }
+      : VibeFilter.getVibeLabel(card.score);
+    const below = !!blocked || !VibeFilter.shouldShow(card.score);
     let presentation = 'visible';
     if (settings.enabled && below && policy !== 'off' && !pageRevealAll &&
         !protectedThreadPost && !(settings.alwaysShowOwnPosts && card.tweet.isOwn)) {
