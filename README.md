@@ -218,3 +218,19 @@ posts** for posts with a recognized English “Suggested for you” header. Sele
 on instagram.com in Safari. These modes operate on Home feed articles and do
 not score, collect or export Instagram content. Open a profile, permalink,
 Explore, Reels or Messages to use that surface normally.
+
+### High vibration on X Home · v1.8.0
+
+Load the unpacked extension and refresh X Home. Open the extension's **High vibration** section.
+The local history counts each post once per signed-in handle after at least half of the post
+(or half a screen for tall posts) stays visible in a focused tab for one second. It excludes
+your own posts, collapsed posts and posts without text. The usual XFeed score of +20 marks
+an uplifting post. A later AI score replaces the keyword estimate. Video scores cover captions only.
+An account qualifies after five distinct posts with 80% uplifting and highlights on two local dates.
+This estimate covers the posts you saw, so your filters affect the sample.
+
+**Review in local Bloomscroll** opens the latest 20 highlights and up to ten qualifying accounts
+in Bloomscroll Next 0.12 at http://127.0.0.1:9862/. Start the reader first.
+**Phone** opens one link in Bloomscroll Phone for review. Neither action saves a post automatically.
+Use the checkbox to pause and the clear button to erase this history for all accounts in this browser.
+Run `node --test` and `bash build.sh` to test and package the extension.

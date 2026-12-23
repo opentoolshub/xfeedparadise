@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>XFeed Paradise</title>
   <style>
     * {
       margin: 0;
@@ -815,6 +816,20 @@
       border-radius: 4px;
       padding: 3px 6px;
     }
+    html { background-color: #16213e; }
+    #highlights { margin: 0 0 12px; border: 1px solid #374460; border-radius: 12px; font-size: 13px; }
+    #highlights summary { cursor: pointer; padding: 13px; font-weight: 600; color: #a7f3d0; }
+    #highlights section { padding: 0 13px 12px; line-height: 1.5; }
+    #highlights p { color: #b7c3da; font-size: 12px; margin: 6px 0; }
+    #highlights h2 { font-size: 13px; margin-top: 13px; }
+    #highlights a { color: #a7cdff; text-underline-offset: 3px; }
+    #highlights .highlight-row { padding: 8px 0; border-bottom: 1px solid #374460; }
+    #highlights .highlight-row small { color: #bac7dc; display: block; font-size: 12px; }
+    #highlights .highlight-row a + a { float: right; }
+    #highlights #reviewLocal { display: block; text-align: center; background: #b5f4d6; color: #153f39; padding: 9px; font-weight: 600; border-radius: 6px; margin: 12px 0; text-decoration: none; }
+    #highlights #reviewLocal[hidden] { display: none; }
+    #highlights label { display: flex; gap: 8px; align-items: center; font-size: 13px; color: inherit; }
+    #highlights button { color: #b7c3da; background: none; border: 0; cursor: pointer; padding: 8px 0; text-decoration: underline; }
   </style>
   <style>
     /* Safari on iPhone/iPad shows the popup as a full-width sheet. */
@@ -857,6 +872,18 @@
       </div>
     </div>
   </div>
+
+  <details id="highlights">
+    <summary>High vibration <span id="highlightCount"></span></summary>
+    <section>
+      <label><input type="checkbox" id="logSeen" disabled> Log posts I see on X Home</label>
+      <p id="highlightStatus" role="status"></p>
+      <div id="highlightResults"></div>
+      <a id="reviewLocal" target="_blank" rel="noreferrer" hidden>Review in local Bloomscroll ↗</a>
+      <p>Scores use text only. For videos, only the caption counts. Phone opens a single link for review.</p>
+      <button id="clearHighlights">Clear history for all X accounts</button>
+    </section>
+  </details>
 
   <!-- Settings & Stats Section (collapsed by default in popup) -->
   <div class="collapsible-section">
@@ -1072,13 +1099,15 @@ Consider: Is it constructive? Informative? Does it spark joy or outrage?"></text
 
       <!-- Clear Data -->
       <button class="clear-btn" id="clearData">Clear stored data</button>
-      <div id="versionLabel" style="margin-top: 12px; color: #64748b; font-size: 11px; text-align: center;">XFeed Paradise v1.6.1</div>
+      <div id="versionLabel" style="margin-top: 12px; color: #64748b; font-size: 11px; text-align: center;">XFeed Paradise v1.8.0</div>
     </div>
   </div>
 
   <script src="providers.js"></script>
   <script src="page-context.js"></script>
+  <script src="highlights.js"></script>
   <script src="popup.js"></script>
+  <script src="highlights-popup.js"></script>
   <script src="secretary.js"></script>
   <script src="secretary-ui.js"></script>
 </body>

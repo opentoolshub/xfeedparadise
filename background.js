@@ -5,6 +5,7 @@
 // The default provider is the built-in scoring service (no key, daily cap).
 
 import './providers.js';
+import './highlights.js';
 import './secretary.js';
 
 const Providers = globalThis.XFPProviders;
@@ -131,6 +132,17 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete') {
     updateBadge(tabId);
   }
+});
+
+const historyService = globalThis.XFPHighlights.createService(chrome.storage.local);
+chrome.runtime.onMessage.addListener((m, sender, respond) => {
+  if (m?.type !== 'XFP_HIGHLIGHTS' || sender.id !== chrome.runtime.id || sender.tab?.incognito) return false;
+  const popup = sender.url === chrome.runtime.getURL('popup.html');
+  const home = sender.tab && sender.frameId === 0 && /^https:\/\/(x|twitter)\.com\/home\/?(?:[?#]|$)/.test(sender.url);
+  if (!(popup && ['read', 'clear', 'toggle'].includes(m.action)) &&
+      !(home && ['seen', 'refine', 'clear'].includes(m.action))) return false;
+  historyService(m).then(value => respond(value || {}), () => respond({ error: true }));
+  return true;
 });
 
 // All queue writes run through one worker-owned serial writer; never page storage.

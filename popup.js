@@ -432,10 +432,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (confirm('Are you sure you want to clear all stored tweet data?')) {
       // Clear IndexedDB via content script
       await sendToContentScript({ type: 'CLEAR_DATA' });
+      await chrome.runtime.sendMessage({ type: 'XFP_HIGHLIGHTS', action: 'clear' });
       // Also clear local storage as backup (the install ID is settings, not data)
       const localData = await chrome.storage.local.get(null);
       // Later has its own serial writer and explicit deletion control.
-      const protectedKeys = [XFPProviders.INSTALL_ID_KEY, 'xfpSecretaryV1'];
+      const protectedKeys = [XFPProviders.INSTALL_ID_KEY, 'xfpSecretaryV1', XFPHighlights.key];
       await chrome.storage.local.remove(Object.keys(localData).filter(key => !protectedKeys.includes(key)));
       updateStats();
       updateHiddenTweetsList();

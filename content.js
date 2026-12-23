@@ -67,6 +67,7 @@
   const { selectors } = XFPContext;
   const processedTweets = new Set();
   const cards = new Map();
+  const highlights = trackHomePosts(cards, () => VibeFilter.settings.enabled);
   const stubOwners = new WeakMap();
   const revealedIds = new Set();
   const countedIds = new Set();
@@ -374,8 +375,11 @@
   }
 
   function processTweet(article, identity, tweet) {
-    const { score, source } = VibeFilter.getScoreWithRefinement(tweet.id, tweet.text);
-    const card = { identity, tweet, score, scoreSource: source };
+    const card = { identity, tweet };
+    const { score, source } = VibeFilter.getScoreWithRefinement(tweet.id, tweet.text, (score, source) => {
+      if (source === 'ai') highlights.refine(card, score);
+    });
+    Object.assign(card, { score, scoreSource: source });
     cards.set(article, card);
     processedTweets.add(tweet.id);
     saveCardScore(card);
@@ -593,6 +597,7 @@
       if (card.presentation === 'stub' || card.presentation === 'hidden') hidden.add(identity.id);
       if (card.presentation === 'dim') dimmed.add(identity.id);
     }
+    highlights.check();
     const countsChanged = pageHidden !== hidden.size || pageDimmed !== dimmed.size;
     pageHidden = hidden.size;
     pageDimmed = dimmed.size;
@@ -646,7 +651,9 @@
 
   // Listen for messages from popup
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === 'UPDATE_SETTINGS') {
+    if (message.type === 'XFP_VIEWER') {
+      sendResponse({ viewer: highlights.owner() });
+    } else if (message.type === 'UPDATE_SETTINGS') {
       VibeFilter.settings = { ...VibeFilter.settings, ...message.settings };
       // Reprocess visible tweets with new settings
       reprocessVisibleTweets();
@@ -1122,6 +1129,7 @@
     clearDataBtn.addEventListener('click', async () => {
       if (confirm('Clear all stored tweet data?')) {
         await window.tweetDB.clearAll();
+        await chrome.runtime.sendMessage({ type: 'XFP_HIGHLIGHTS', action: 'clear' });
         processedTweets.clear();
         hiddenCount = 0;
         hiddenTweets.length = 0;
