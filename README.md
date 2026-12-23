@@ -213,7 +213,11 @@ browsing, live layouts and lifecycle need device validation before distribution.
 
 In the toolbar popup open **Settings & Stats → Enabled Sites → Instagram Home**.
 Choose **Hide all Home posts** for a quiet Home timeline, or **Hide suggested
-posts** for posts with a recognized English “Suggested for you” header. Select
+posts** to hide an English “Suggested for you” label in a post header or
+between the linked timestamp and the “More options” menu. Other layouts stay
+visible. Run `node verification/check-instagram.cjs` with Playwright and Chromium
+to check these layouts, captions, reused cards and navigation to Direct. The test
+uses local HTML and requires no sign-in. Select
 **Off** to restore the feed. The default is **Hide suggested posts**. On iPhone, allow the extension
 on instagram.com in Safari. These modes operate on Home feed articles and do
 not score, collect or export Instagram content. Open a profile, permalink,

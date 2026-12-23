@@ -8,10 +8,18 @@ const root = path.resolve(__dirname, '..');
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const card = (id, type, label, caption) =>
+      '<article id="' + id + '"><div><a href="/' + type + '/example/"><time>1h</time></a>' +
+      '<div><span>' + label + '</span></div><div role="button"><svg width="16" height="16" aria-label="More options"></svg></div>' +
+      '</div><p><span>' + caption + '</span></p></article>';
     await page.route('https://www.instagram.com/**', route => route.fulfill({
       contentType: 'text/html',
       body: '<main><article id="pick"><header><span>Suggested for you</span></header></article>' +
         '<article id="friend"><header>Friend</header><p>Suggested for you</p></article>' +
+        card('modern', 'p', 'Suggested for you', 'Recommended post') +
+        card('clip', 'reel', 'Suggested for you', 'Recommended video') +
+        card('caption', 'p', 'Following', 'Suggested for you') +
+        '<article id="unknown"><span>Suggested for you</span></article>' +
         '<div role="dialog"><article id="modal">Shared post</article></div></main>',
     }));
     await page.goto('https://www.instagram.com/');
@@ -32,6 +40,13 @@ const root = path.resolve(__dirname, '..');
       }, [value, enabled]);
     }
     assert.equal(await visible('#pick'), false, 'default hides a suggested article');
+    if (process.env.IG_SCREENSHOT) await page.screenshot({ path: process.env.IG_SCREENSHOT });
+    assert.equal(await visible('#modern'), false, 'headerless suggestion');
+    assert.equal(await visible('#clip'), false, 'video suggestion on Home');
+    assert.ok(await visible('#caption'), 'a caption alone cannot hide a post');
+    assert.ok(await visible('#unknown'), 'unrecognized structure stays visible');
+    await page.locator('#modern div span').evaluate(el => { el.textContent = 'Following'; });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#modern')).display !== 'none');
     assert.ok(await visible('#friend'));
     await mode('off');
     assert.ok(await visible('#pick'), 'explicit Off overrides the default');

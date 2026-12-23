@@ -9,6 +9,26 @@
   let lastPath;
   let routeTimer;
 
+  function recommendationLabel(label) {
+    return [label.textContent, label.getAttribute('aria-label')].some(
+      value => value?.trim().toLowerCase() === 'suggested for you');
+  }
+
+  function isSuggested(post) {
+    if (Array.from(post.querySelectorAll('header span, header [aria-label]')).some(recommendationLabel)) return true;
+    // On newer Home cards the byline has no <header>. Only inspect labels
+    // between the linked timestamp and the options menu, before any caption.
+    const time = post.querySelector('a[href^="/p/"] time, a[href^="/reel/"] time');
+    const menu = post.querySelector('svg[aria-label="More options"]');
+    if (!time || !menu) return false;
+    for (const label of post.querySelectorAll('span, [aria-label]')) {
+      if (label === menu) break;
+      if ((time.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING)
+          && recommendationLabel(label)) return true;
+    }
+    return false;
+  }
+
   function refresh() {
     scheduled = false;
     lastPath = location.pathname;
@@ -19,13 +39,7 @@
     }
     if (mode === 'suggested') {
       for (const post of document.querySelectorAll(feed)) {
-        // Only accept explicit recommendation labels in post headers. A caption
-        // or comment containing the same words is still an ordinary post.
-        const labels = post.querySelectorAll('header span, header [aria-label]');
-        const suggested = Array.from(labels).some(label =>
-          [label.textContent, label.getAttribute('aria-label')].some(
-            value => value?.trim().toLowerCase() === 'suggested for you'));
-        post.toggleAttribute(marker, suggested);
+        post.toggleAttribute(marker, isSuggested(post));
       }
     }
     document.documentElement.setAttribute(rootMode, mode);
@@ -50,7 +64,9 @@
       routeTimer = setInterval(() => {
         if (location.pathname !== lastPath) refresh();
       }, 250);
-      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      observer.observe(document.documentElement, {
+        childList: true, subtree: true, characterData: true, attributeFilter: ['aria-label', 'href'],
+      });
     }
     refresh();
   }
